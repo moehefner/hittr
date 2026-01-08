@@ -109,6 +109,7 @@ interface ParlayLeg {
   away_team: string;
   market_key: string;
   selection: string;
+  outcome_point?: number | null;
   odds_american: number;
   odds_decimal: number;
 }
@@ -174,6 +175,8 @@ export default function ParlayBuilderPage() {
   const [loading, setLoading] = useState(false);
   const [loadingGames, setLoadingGames] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
+  const [loadingPlayerProps, setLoadingPlayerProps] = useState(false);
+  const [playerPropsMarkets, setPlayerPropsMarkets] = useState<any[]>([]);
 
   // Fetch creator eligibility on mount
   useEffect(() => {
@@ -237,7 +240,10 @@ export default function ParlayBuilderPage() {
       setLoadingGames(true);
       try {
         const res = await fetch(`/api/odds/games?sportKey=${selectedSport.key}`);
-        const apiGames: ApiGame[] = await res.json();
+        const data = await res.json();
+        
+        // Handle new response format with unavailable flag
+        const apiGames: ApiGame[] = data.games || [];
         
         const formattedGames: Game[] = apiGames.map((g) => ({
           id: g.id,
@@ -252,6 +258,7 @@ export default function ParlayBuilderPage() {
         setGames(formattedGames);
       } catch (error) {
         console.error("Error fetching games:", error);
+        setGames([]); // Set empty games on error
       } finally {
         setLoadingGames(false);
       }
@@ -260,20 +267,60 @@ export default function ParlayBuilderPage() {
     fetchGames();
   }, [selectedSport]);
 
-  // Extract markets when game is selected
+  // Fetch player props when game is selected
   useEffect(() => {
-    if (!selectedGame || !selectedGame.bookmakers || selectedGame.bookmakers.length === 0) {
+    if (!selectedGame) {
+      setPlayerPropsMarkets([]);
+      return;
+    }
+
+    const fetchPlayerProps = async () => {
+      setLoadingPlayerProps(true);
+      try {
+        const res = await fetch(
+          `/api/odds/player-props?game_id=${selectedGame.id}&sport_key=${selectedGame.sport_key}`
+        );
+        const data = await res.json();
+        
+        if (data.markets && Array.isArray(data.markets)) {
+          setPlayerPropsMarkets(data.markets);
+        } else {
+          setPlayerPropsMarkets([]);
+        }
+      } catch (error) {
+        console.error("Error fetching player props:", error);
+        setPlayerPropsMarkets([]);
+      } finally {
+        setLoadingPlayerProps(false);
+      }
+    };
+
+    fetchPlayerProps();
+  }, [selectedGame]);
+
+  // Extract markets when game is selected (merge game markets + player props)
+  useEffect(() => {
+    if (!selectedGame) {
       setAvailableMarkets([]);
       return;
     }
 
-    // Get markets from first bookmaker (they should all have similar markets)
-    const firstBookmaker = selectedGame.bookmakers[0];
     const marketKeys = new Set<string>();
-    
-    firstBookmaker.markets.forEach((market) => {
-      if (MARKET_LABELS[market.key]) {
-        marketKeys.add(market.key);
+
+    // Get game markets from bookmakers
+    if (selectedGame.bookmakers && selectedGame.bookmakers.length > 0) {
+      const firstBookmaker = selectedGame.bookmakers[0];
+      firstBookmaker.markets.forEach((market) => {
+        if (MARKET_LABELS[market.key]) {
+          marketKeys.add(market.key);
+        }
+      });
+    }
+
+    // Add player props markets
+    playerPropsMarkets.forEach((propMarket) => {
+      if (MARKET_LABELS[propMarket.key]) {
+        marketKeys.add(propMarket.key);
       }
     });
 
@@ -283,33 +330,52 @@ export default function ParlayBuilderPage() {
     }));
 
     setAvailableMarkets(markets);
-  }, [selectedGame]);
+  }, [selectedGame, playerPropsMarkets]);
 
-  // Extract picks when market is selected
+  // Extract picks when market is selected (from game markets or player props)
   useEffect(() => {
-    if (!selectedGame || !selectedMarket || !selectedGame.bookmakers || selectedGame.bookmakers.length === 0) {
+    if (!selectedGame || !selectedMarket) {
       setAvailablePicks([]);
       return;
     }
 
-    // Get picks from first bookmaker for the selected market
-    const firstBookmaker = selectedGame.bookmakers[0];
-    const market = firstBookmaker.markets.find((m) => m.key === selectedMarket.key);
+    // Check if it's a player prop market
+    const isPlayerProp = selectedMarket.key.startsWith("player_");
+    
+    if (isPlayerProp) {
+      // Get picks from player props
+      const propMarket = playerPropsMarkets.find((m) => m.key === selectedMarket.key);
+      if (propMarket && propMarket.outcomes) {
+        const picks: Pick[] = propMarket.outcomes.map((outcome: any) => ({
+          name: outcome.name,
+          price: outcome.price,
+          point: outcome.point,
+          market_key: selectedMarket.key,
+        }));
+        setAvailablePicks(picks);
+        return;
+      }
+    } else {
+      // Get picks from game bookmakers
+      if (selectedGame.bookmakers && selectedGame.bookmakers.length > 0) {
+        const firstBookmaker = selectedGame.bookmakers[0];
+        const market = firstBookmaker.markets.find((m) => m.key === selectedMarket.key);
 
-    if (!market) {
-      setAvailablePicks([]);
-      return;
+        if (market && market.outcomes) {
+          const picks: Pick[] = market.outcomes.map((outcome) => ({
+            name: outcome.name,
+            price: outcome.price,
+            point: outcome.point,
+            market_key: selectedMarket.key,
+          }));
+          setAvailablePicks(picks);
+          return;
+        }
+      }
     }
 
-    const picks: Pick[] = market.outcomes.map((outcome) => ({
-      name: outcome.name,
-      price: outcome.price,
-      point: outcome.point,
-      market_key: selectedMarket.key,
-    }));
-
-    setAvailablePicks(picks);
-  }, [selectedGame, selectedMarket]);
+    setAvailablePicks([]);
+  }, [selectedGame, selectedMarket, playerPropsMarkets]);
 
   // Derived - Total odds calculation
   const totalOdds = useMemo(() => {
@@ -367,6 +433,7 @@ export default function ParlayBuilderPage() {
       away_team: selectedGame.away_team,
       market_key: pick.market_key,
       selection: pick.name,
+      outcome_point: pick.point ?? null,
       odds_american: pick.price,
       odds_decimal: oddsDecimal,
     };
@@ -403,6 +470,7 @@ export default function ParlayBuilderPage() {
         total_odds_decimal: parlayLegs.reduce((acc, leg) => acc * leg.odds_decimal, 1),
         sport_keys: sportKeys,
         price_cents: price * 100,
+        caption: caption || undefined,
       });
 
       setShowConfirmation(false);
@@ -423,6 +491,46 @@ export default function ParlayBuilderPage() {
       hour12: true 
     });
   };
+
+  const formatDateHeader = (dateString: string) => {
+    const date = new Date(dateString);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const gameDate = new Date(date);
+    gameDate.setHours(0, 0, 0, 0);
+
+    if (gameDate.getTime() === today.getTime()) {
+      return "Today";
+    } else if (gameDate.getTime() === tomorrow.getTime()) {
+      return "Tomorrow";
+    } else {
+      return date.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      });
+    }
+  };
+
+  // Group games by date
+  const gamesByDate = useMemo(() => {
+    const grouped: Record<string, Game[]> = {};
+    games.forEach((game) => {
+      const dateKey = new Date(game.commence_time).toISOString().split("T")[0];
+      if (!grouped[dateKey]) {
+        grouped[dateKey] = [];
+      }
+      grouped[dateKey].push(game);
+    });
+    // Sort dates
+    return Object.keys(grouped)
+      .sort()
+      .reduce((acc, key) => {
+        acc[key] = grouped[key];
+        return acc;
+      }, {} as Record<string, Game[]>);
+  }, [games]);
 
   const formatPickLabel = (pick: Pick, marketKey: string) => {
     if (marketKey === "h2h") {
@@ -537,37 +645,46 @@ export default function ParlayBuilderPage() {
                   <p className="text-zinc-400">No upcoming games available</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {games.map((game) => (
-                    <motion.div
-                      key={game.id}
-                      whileHover={{ scale: 1.01 }}
-                      whileTap={{ scale: 0.99 }}
-                      onClick={() => selectGame(game)}
-                      className="p-6 glass-card rounded-[2rem] cursor-pointer transition-all flex flex-col gap-6 relative group overflow-hidden"
-                    >
-                      <div className="flex justify-between items-center relative z-10">
-                        <div className="flex flex-col gap-4">
-                          <div className="flex items-center gap-4">
-                            <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center font-black text-xs group-hover:border-primary/50 transition-colors">
-                              {game.away_team[0]}
+                <div className="space-y-8">
+                  {Object.entries(gamesByDate).map(([dateKey, dateGames]) => (
+                    <div key={dateKey} className="space-y-4">
+                      <h3 className="text-lg font-black uppercase tracking-tighter text-zinc-400 border-b border-white/5 pb-2">
+                        {formatDateHeader(dateGames[0].commence_time)}
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {dateGames.map((game) => (
+                          <motion.div
+                            key={game.id}
+                            whileHover={{ scale: 1.01 }}
+                            whileTap={{ scale: 0.99 }}
+                            onClick={() => selectGame(game)}
+                            className="p-6 glass-card rounded-[2rem] cursor-pointer transition-all flex flex-col gap-6 relative group overflow-hidden"
+                          >
+                            <div className="flex justify-between items-center relative z-10">
+                              <div className="flex flex-col gap-4">
+                                <div className="flex items-center gap-4">
+                                  <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center font-black text-xs group-hover:border-primary/50 transition-colors">
+                                    {game.away_team[0]}
+                                  </div>
+                                  <span className="font-black uppercase tracking-tighter text-lg">{game.away_team}</span>
+                                </div>
+                                <div className="flex items-center gap-4">
+                                  <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center font-black text-xs group-hover:border-primary/50 transition-colors">
+                                    {game.home_team[0]}
+                                  </div>
+                                  <span className="font-black uppercase tracking-tighter text-lg">{game.home_team}</span>
+                                </div>
+                              </div>
+                              
+                              <div className="flex flex-col items-end gap-2 bg-black/40 p-4 rounded-2xl border border-white/5">
+                                <span className="text-[10px] font-black text-primary uppercase tracking-widest">{game.sport_title}</span>
+                                <span className="text-xs font-bold text-zinc-400">{formatCommenceTime(game.commence_time)}</span>
+                              </div>
                             </div>
-                            <span className="font-black uppercase tracking-tighter text-lg">{game.away_team}</span>
-                          </div>
-                          <div className="flex items-center gap-4">
-                            <div className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center font-black text-xs group-hover:border-primary/50 transition-colors">
-                              {game.home_team[0]}
-                            </div>
-                            <span className="font-black uppercase tracking-tighter text-lg">{game.home_team}</span>
-                          </div>
-                        </div>
-                        
-                        <div className="flex flex-col items-end gap-2 bg-black/40 p-4 rounded-2xl border border-white/5">
-                          <span className="text-[10px] font-black text-primary uppercase tracking-widest">{game.sport_title}</span>
-                          <span className="text-xs font-bold text-zinc-400">{formatCommenceTime(game.commence_time)}</span>
-                        </div>
+                          </motion.div>
+                        ))}
                       </div>
-                    </motion.div>
+                    </div>
                   ))}
                 </div>
               )}
@@ -596,9 +713,17 @@ export default function ParlayBuilderPage() {
                 </div>
               </div>
               
-              {availableMarkets.length === 0 ? (
+              {loadingPlayerProps ? (
+                <div className="flex items-center justify-center py-20">
+                  <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                  <span className="ml-4 text-zinc-400">Loading player props...</span>
+                </div>
+              ) : availableMarkets.length === 0 ? (
                 <div className="text-center py-20">
                   <p className="text-zinc-400">No markets available for this game</p>
+                  {playerPropsMarkets.length === 0 && (
+                    <p className="text-[10px] text-zinc-500 mt-2">Player props unavailable</p>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

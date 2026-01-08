@@ -5,21 +5,23 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export type FeedParlay = {
   id: string;
   locked: boolean;
-  price_cents: number | null;
+  price_cents: number;
   isUnlocked: boolean;
   legs?: {
     id: string;
     description: string;
     odds: number;
   }[];
-  // Additional fields needed by ParlayCard
+  // Additional fields needed by FeedCard
   creator_username?: string;
-  creator_level?: number | null;
+  caption?: string;
   sport?: string;
   risk_level?: string;
 };
 
 export async function getFeedParlays(): Promise<FeedParlay[]> {
+  console.error("🔥 getFeedParlays EXECUTED");
+  
   const supabase = await createSupabaseServerClient();
 
   // Get authenticated user (if any)
@@ -27,23 +29,17 @@ export async function getFeedParlays(): Promise<FeedParlay[]> {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Fetch parlays with LEFT JOIN to parlay_legs and users
+  // Fetch parlays with joins to parlay_legs, creators, and users
   const { data: parlaysData, error: parlaysError } = await supabase
     .from("parlays")
     .select(`
-      id,
-      locked,
-      price_cents,
-      sport,
-      risk_level,
-      parlay_legs!left(
-        id,
-        description,
-        odds
-      ),
-      users!parlays_creator_id_fkey(
-        username,
-        creator_level
+      *,
+      parlay_legs (*),
+      creators (
+        user_id,
+        users (
+          username
+        )
       )
     `)
     .order("created_at", { ascending: false });
@@ -61,7 +57,7 @@ export async function getFeedParlays(): Promise<FeedParlay[]> {
   let userUnlocks: string[] = [];
   if (user) {
     const { data: unlocksData } = await supabase
-      .from("unlocks")
+      .from("parlay_unlocks")
       .select("parlay_id")
       .eq("user_id", user.id);
 
@@ -71,29 +67,37 @@ export async function getFeedParlays(): Promise<FeedParlay[]> {
   }
 
   // Transform the data to match the required shape
-  return parlaysData.map((parlay: any) => {
-    const isUnlocked = !parlay.locked || userUnlocks.includes(parlay.id);
+  const transformedParlays = parlaysData.map((parlay: any) => {
+    const isUnlocked =
+      !parlay.locked || userUnlocks.includes(parlay.id);
 
-    const result: FeedParlay = {
+    return {
       id: parlay.id,
-      locked: parlay.locked,
-      price_cents: parlay.price_cents,
+      locked: parlay.locked ?? false,
+      price_cents: parlay.price_cents ?? 0,
       isUnlocked,
-      sport: parlay.sport,
-      risk_level: parlay.risk_level,
-      creator_username: parlay.users?.username,
-      creator_level: parlay.users?.creator_level,
+
+      sport: parlay.sport ?? "Unknown",
+      risk_level: parlay.risk_level ?? "medium",
+      caption: parlay.caption ?? null,
+
+      creator_username:
+        parlay.creators?.users?.username ?? parlay.creator_username ?? "Unknown",
+
+      legs: Array.isArray(parlay.parlay_legs)
+        ? parlay.parlay_legs.map((leg: any) => ({
+            id: leg.id,
+            description: leg.description,
+            odds: leg.odds,
+          }))
+        : [],
     };
-
-    // Only include legs if unlocked
-    if (isUnlocked && parlay.parlay_legs && Array.isArray(parlay.parlay_legs) && parlay.parlay_legs.length > 0) {
-      result.legs = parlay.parlay_legs.map((leg: any) => ({
-        id: leg.id,
-        description: leg.description,
-        odds: leg.odds,
-      }));
-    }
-
-    return result;
   });
+
+  // Confirmation logging
+  console.info("Feed loaded", {
+    count: parlaysData.length,
+  });
+
+  return transformedParlays;
 }

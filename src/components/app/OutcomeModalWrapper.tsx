@@ -63,6 +63,22 @@ export function OutcomeModalWrapper() {
             parlay,
             enforcementLevel,
           });
+
+          // Create notification for outcome resolution required (only for level 2+)
+          if (enforcementLevel >= 2) {
+            try {
+              const { createNotification } = await import("@/app/actions/createNotification");
+              await createNotification({
+                type: "outcome_resolution_required",
+                title: enforcementLevel === 3 ? "Action Required: Resolve Parlay" : "Reminder: Resolve Parlay Outcome",
+                body: enforcementLevel === 3 
+                  ? "This parlay has been live for over 36 hours and must be resolved immediately."
+                  : "This parlay has been live for over 24 hours. Please resolve the outcome.",
+              });
+            } catch (error) {
+              console.error("Error creating outcome resolution notification:", error);
+            }
+          }
         } else {
           setOverdueData(null);
         }

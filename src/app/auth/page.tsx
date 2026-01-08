@@ -245,14 +245,26 @@ export default function AuthPage() {
                           // #region agent log
                           fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:239',message:'Before users insert',data:{userId:data.user.id,email,normalizedUsername},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
                           // #endregion
-                          const { error: insertError } = await supabase.from("users").insert({
-                            id: data.user.id,
-                            username: normalizedUsername,
-                          });
-                          // #region agent log
-                          fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:246',message:'Users insert result',data:{hasError:!!insertError,errorMessage:insertError?.message,errorCode:insertError?.code},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                          // #endregion
-                          if (insertError) {
+                          
+                          // Get referral code from URL
+                          const urlParams = new URLSearchParams(window.location.search);
+                          const referralCode = urlParams.get("ref");
+
+                          // Use createUserWithReferral action
+                          try {
+                            const { createUserWithReferral } = await import("@/app/actions/createUserWithReferral");
+                            await createUserWithReferral(
+                              data.user.id,
+                              normalizedUsername,
+                              referralCode
+                            );
+                            // #region agent log
+                            fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:246',message:'Users insert result',data:{hasError:false},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+                            // #endregion
+                          } catch (insertError: any) {
+                            // #region agent log
+                            fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:246',message:'Users insert result',data:{hasError:true,errorMessage:insertError?.message},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+                            // #endregion
                             console.error("Failed to create user record:", insertError);
                             alert("Account created but profile setup failed. Please contact support.");
                           }

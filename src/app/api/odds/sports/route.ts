@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { getSports } from "@/lib/odds/getSports";
 
 export async function GET() {
+  // Log before request
+  console.info("Odds API request started", {
+    endpoint: "sports",
+  });
+
   try {
     const sports = await getSports();
     
@@ -13,9 +18,23 @@ export async function GET() {
     );
 
     return NextResponse.json(supportedSports);
-  } catch (error) {
-    console.error("Error fetching sports:", error);
+  } catch (error: any) {
+    // Log request failed
+    if (error?.status !== undefined) {
+      console.error("Odds API request failed", {
+        endpoint: "sports",
+        status: error.status,
+        statusText: error.statusText,
+        body: error.body || "",
+      });
+    } else {
+      console.error("Odds API fetch exception", {
+        endpoint: "sports",
+        error: error?.message || "Unknown error",
+      });
+    }
     return NextResponse.json({ error: "Failed to fetch sports" }, { status: 500 });
   }
 }
+
 

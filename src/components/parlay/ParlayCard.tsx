@@ -1,10 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import clsx from "clsx";
-import { useRouter } from "next/navigation";
-import { useAuth } from "@/providers/AuthProvider";
-import { unlockParlay } from "@/app/app/actions/unlockParlay";
 
 type ParlayLeg = {
   id: string;
@@ -21,8 +18,7 @@ type ParlayCardProps = {
   isLocked: boolean;
   price?: number | null;
   legs?: ParlayLeg[];
-  onUnlock?: () => void;
-  onInsufficientBalance?: () => void;
+  onUnlock?: () => void; // REQUIRED for locked cards
 };
 
 export default function ParlayCard({
@@ -35,38 +31,7 @@ export default function ParlayCard({
   price,
   legs,
   onUnlock,
-  onInsufficientBalance,
 }: ParlayCardProps) {
-  const router = useRouter();
-  const { isAuthenticated } = useAuth();
-  const [unlocking, setUnlocking] = useState(false);
-
-  const handleUnlockClick = async () => {
-    if (!isAuthenticated) {
-      router.push("/auth");
-      return;
-    }
-
-    setUnlocking(true);
-
-    const result = await unlockParlay(id);
-
-    setUnlocking(false);
-
-    if (!result.success) {
-      if (result.reason === "INSUFFICIENT_BALANCE") {
-        onInsufficientBalance?.();
-        return;
-      }
-      return;
-    }
-
-    onUnlock?.();
-  };
-
-  // If legs exist, render them normally
-  // If legs don't exist, show blur/lock overlay
-  const hasLegs = legs && legs.length > 0;
 
   return (
     <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 space-y-3">
@@ -84,36 +49,27 @@ export default function ParlayCard({
       </div>
 
       {/* Legs */}
-      <div className="space-y-2">
-        {hasLegs ? (
-          // If legs exist, render them normally
-          legs.map((leg) => (
-            <div
-              key={leg.id}
-              className="rounded-md bg-neutral-900 px-3 py-2 text-sm"
-            >
-              {leg.description}
-            </div>
-          ))
-        ) : (
-          // If legs don't exist, show blur/lock overlay
-          <div className="relative">
-            <div className="space-y-2 blur-sm pointer-events-none">
-              <div className="rounded-md bg-neutral-900 px-3 py-2 text-sm">
-                Locked content
-              </div>
-            </div>
+      <div className="space-y-2 relative">
+        {legs?.map((leg) => (
+          <div
+            key={leg.id}
+            className={clsx(
+              "rounded-md bg-neutral-900 px-3 py-2 text-sm transition",
+              isLocked && "blur-sm"
+            )}
+          >
+            {leg.description}
+          </div>
+        ))}
 
-            <div className="absolute inset-0 flex items-center justify-center">
-              <button
-                onClick={handleUnlockClick}
-                disabled={unlocking}
-                className="rounded-lg bg-black/80 px-4 py-2 text-sm font-medium text-white hover:bg-black/90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Unlock to view full parlay
-                {price ? ` · $${price}` : ""}
-              </button>
-            </div>
+        {isLocked && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <button
+              onClick={onUnlock}
+              className="rounded-lg bg-black/80 px-4 py-2 text-sm font-medium text-white hover:bg-black/90"
+            >
+              Unlock to view {price ? `· $${price}` : "· Free"}
+            </button>
           </div>
         )}
       </div>
