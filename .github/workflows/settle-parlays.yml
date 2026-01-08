@@ -1,0 +1,15 @@
+name: Settle Parlays
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  settle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call settlement endpoint
+        run: |
+          curl -X POST https://hittr.vercel.app/api/cron/settle-parlays \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
