@@ -1,0 +1,16 @@
+name: Fetch Odds
+
+on:
+  schedule:
+    # 4x per day (UTC)
+    - cron: "0 6,12,18,0 * * *"
+  workflow_dispatch:
+
+jobs:
+  fetch-odds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call Fetch Odds Cron
+        run: |
+          curl -X POST https://hittr.vercel.app/api/cron/fetch-odds \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"
