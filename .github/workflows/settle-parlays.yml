@@ -2,7 +2,7 @@ name: Settle Parlays
 
 on:
   schedule:
-    - cron: "*/50 * * * *" 
+    - cron: "*/59 * * * *" 
   workflow_dispatch:
 
 jobs:
