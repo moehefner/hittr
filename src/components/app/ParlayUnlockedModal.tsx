@@ -1,140 +1,92 @@
 "use client";
 
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Shield, CheckCircle2 } from "lucide-react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { FeedCard } from "@/components/app/FeedCard";
 
-interface Pick {
-  team: string;
-  market: string;
-  line: string;
-  odds: string;
+// Odds calculation helpers (same as ParlayFeedClient)
+function americanToDecimal(odds: number): number {
+  if (odds > 0) return odds / 100 + 1;
+  return 100 / Math.abs(odds) + 1;
+}
+
+function decimalToAmerican(decimal: number): number {
+  if (decimal >= 2) return Math.round((decimal - 1) * 100);
+  return Math.round(-100 / (decimal - 1));
+}
+
+function formatAmerican(odds: number): string {
+  return odds > 0 ? `+${odds}` : `${odds}`;
 }
 
 interface ParlayUnlockedModalProps {
   isOpen: boolean;
   onClose: () => void;
-  creator: {
-    name: string;
-    avatar: string;
-    level: string;
-  };
-  risk: string;
-  picks: Pick[];
-  totalOdds: string;
+  parlay: any; // FeedParlay object from getFeedParlays
 }
 
 export function ParlayUnlockedModal({ 
   isOpen, 
   onClose, 
-  creator, 
-  risk, 
-  picks, 
-  totalOdds 
+  parlay
 }: ParlayUnlockedModalProps) {
-  
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
-      case 'low': return 'text-green-500 border-green-500/30 bg-green-500';
-      case 'medium': return 'text-yellow-500 border-yellow-500/30 bg-yellow-500';
-      case 'high': return 'text-red-500 border-red-500/30 bg-red-500';
-      case 'extreme': return 'text-primary border-primary/30 bg-primary';
-      default: return 'text-green-500 border-green-500/30 bg-green-500';
-    }
-  };
+  if (!parlay) return null;
 
-  const riskStyles = getRiskColor(risk);
+  // Calculate combined odds (same logic as ParlayFeedClient)
+  const combinedDecimal = (parlay.legs || []).reduce(
+    (acc: number, leg: any) => acc * americanToDecimal(leg.odds),
+    1
+  );
+  const combinedAmerican = decimalToAmerican(combinedDecimal);
+  const combinedOdds = formatAmerican(combinedAmerican);
+
+  // Transform FeedParlay to FeedCard format
+  const feedCardPick = {
+    id: parlay.id,
+    creator: {
+      name: parlay.creator_username ?? "Unknown",
+      avatar: parlay.creator_avatar_url ?? (parlay.creator_username ?? "U").slice(0, 2).toUpperCase(),
+      level: "1", // Not used but required by interface
+      isVerified: parlay.creator_is_verified ?? false,
+    },
+    caption: parlay.caption ?? undefined,
+    risk: parlay.risk_level ?? "medium",
+    odds: combinedOdds,
+    likes: parlay.like_count ?? 0,
+    tails: parlay.unlock_count ?? 0,
+    isLiked: parlay.is_liked_by_user ?? false,
+    winRate: parlay.winRate,
+    isLocked: false, // Force unlocked
+    unlockPrice: parlay.price_cents === null || parlay.price_cents === 0
+      ? "Free"
+      : `$${(parlay.price_cents / 100).toFixed(2)}`,
+    sport: parlay.sport ?? undefined,
+    picks: (parlay.legs || []).map((leg: any, legIdx: number) => {
+      // Parse description (format: "TEAM • MARKET • LINE" or just "TEAM")
+      const parts = (leg.description || "").split(" • ");
+      const team = parts[0] || "";
+      const market = parts[1] || "";
+      const line = parts[2] || "";
+      
+      return {
+        team,
+        market,
+        line,
+        odds: formatAmerican(leg.odds),
+        isVisible: true, // All picks visible when unlocked
+      };
+    }),
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md bg-black border border-white/10 rounded-none p-0 overflow-hidden outline-none">
-        <div className="flex flex-col">
-          {/* Top accent line */}
-          <div className="h-1 w-full bg-primary" />
-          
-          <div className="p-6">
-            <DialogHeader className="mb-8 text-center sm:text-left">
-              <div className="flex items-center justify-center sm:justify-start gap-3 mb-2">
-                <div className="w-10 h-10 bg-primary/10 flex items-center justify-center border border-primary/20">
-                  <CheckCircle2 className="w-6 h-6 text-primary" />
-                </div>
-                <div>
-                  <DialogTitle className="text-2xl font-black uppercase tracking-tight text-white leading-none mb-1">
-                    Parlay Unlocked
-                  </DialogTitle>
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-                    This parlay is now available in your unlocked picks.
-                  </p>
-                </div>
-              </div>
-            </DialogHeader>
-
-            {/* Creator and Risk Info */}
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="relative">
-                  <Avatar className="w-10 h-10 rounded-none border border-white/20">
-                    <AvatarFallback className="bg-white/5 text-[10px] font-black rounded-none">{creator.avatar}</AvatarFallback>
-                  </Avatar>
-                  <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-white text-black flex items-center justify-center">
-                    <Shield className="w-2.5 h-2.5" />
-                  </div>
-                </div>
-                <div>
-                  <p className="font-black text-[10px] text-white tracking-widest uppercase mb-0.5">
-                    {creator.name}
-                  </p>
-                  <Badge variant="outline" className="h-4 px-1.5 text-[7px] font-black uppercase border-primary/50 text-primary bg-primary/5 rounded-none">
-                    Level {creator.level}
-                  </Badge>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="text-[8px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-1">Risk Level</p>
-                <span className={`text-[10px] font-black uppercase px-2 py-0.5 ${riskStyles.split(' ').slice(0, 1).join(' ')}`}>
-                  {risk}
-                </span>
-              </div>
-            </div>
-
-            {/* Parlay Legs List */}
-            <div className="space-y-2 mb-8">
-              <p className="text-[8px] font-black text-muted-foreground uppercase tracking-widest mb-3">Parlay Configuration</p>
-              {picks.map((pick, idx) => (
-                <div 
-                  key={idx} 
-                  className="bg-white/5 border border-white/10 p-4 flex items-center justify-between"
-                >
-                  <div>
-                    <p className="text-[11px] font-black text-white uppercase tracking-wider mb-0.5">{pick.team}</p>
-                    <p className="text-[9px] font-bold text-muted-foreground uppercase">{pick.market} • {pick.line}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-black text-white tracking-tighter">{pick.odds}</p>
-                  </div>
-                </div>
-              ))}
-              
-              {/* Total Odds Row */}
-                <div className="pt-4 mt-2 border-t border-white/5 flex items-center justify-between">
-                  <span className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.2em]">Total Payout Odds</span>
-                  <span className="text-xl font-black text-white">{totalOdds}</span>
-                </div>
-            </div>
-
-            {/* Footer Action */}
-            <div className="pt-6 border-t border-white/5">
-              <Button 
-                onClick={onClose}
-                className="w-full rounded-full bg-primary text-black h-12 text-[10px] font-black uppercase tracking-widest hover:bg-primary/90 glow-orange"
-              >
-                View in Unlocked Parlays
-              </Button>
-            </div>
-          </div>
-        </div>
+      <DialogContent className="max-w-2xl bg-transparent border-none p-0 overflow-visible outline-none">
+        <FeedCard
+          status={parlay.status}
+          pick={feedCardPick}
+          winRate={parlay.winRate}
+          hideUnlock={true} // Hide unlock button (already unlocked)
+          onCreatorClick={undefined} // Disable creator click in modal
+        />
       </DialogContent>
     </Dialog>
   );

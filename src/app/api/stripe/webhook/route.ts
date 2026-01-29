@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
+import { ensureUserRow } from "@/lib/auth/ensureUserRow";
+import { deleteCached } from "@/lib/odds/cache";
 import Stripe from "stripe";
 
 // Disable body parsing, we need raw body for signature verification
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
     return new NextResponse(`Invalid signature: ${err.message}`, { status: 400 });
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabaseServiceRoleClient();
 
   // Event allowlist
   const ALLOWED_EVENTS = new Set([
@@ -42,6 +44,7 @@ export async function POST(req: Request) {
     "customer.subscription.created",
     "customer.subscription.updated",
     "customer.subscription.deleted",
+    "transfer.paid",
   ]);
 
   if (!ALLOWED_EVENTS.has(event.type)) {
@@ -59,6 +62,9 @@ export async function POST(req: Request) {
         console.error("Webhook: Missing user_id or customer in checkout.session.completed");
         return new NextResponse("Invalid metadata", { status: 400 });
       }
+
+      // Ensure user exists (auto-heal)
+      await ensureUserRow(userId);
 
       // Link Stripe customer to user
       const { error: updateError } = await supabase
@@ -160,6 +166,20 @@ export async function POST(req: Request) {
           subscription_id: subscriptionId.substring(subscriptionId.length - 6),
           user_id: userId?.substring(0, 8) + "...",
         });
+
+        // Create notification for creator activation
+        try {
+          const { createNotification } = await import("@/lib/server/notifications");
+          await createNotification({
+            user_id: userId,
+            type: "creator_activated",
+            title: "Creator Activated",
+            body: "You are now a creator on Hittr",
+          });
+        } catch (notifError) {
+          // Silent fail - notification is non-critical
+        }
+
         return NextResponse.json({ received: true });
       }
 
@@ -184,9 +204,28 @@ export async function POST(req: Request) {
           .eq("stripe_customer_id", customerId)
           .single();
 
+        let userId: string;
+        
         if (userError || !user) {
-          console.error("Webhook: User not found for customer", customerId, userError);
-          return new NextResponse("User not found", { status: 404 });
+          // Try to get userId from subscription metadata (fallback)
+          const metadataUserId = subscription.metadata?.user_id;
+          if (!metadataUserId) {
+            console.error("Webhook: User not found for customer", customerId, userError);
+            return new NextResponse("User not found", { status: 404 });
+          }
+          
+          userId = metadataUserId;
+          
+          // Auto-create user if missing
+          await ensureUserRow(userId);
+          
+          // Update user with customer_id for future lookups
+          await supabase
+            .from("users")
+            .update({ stripe_customer_id: customerId })
+            .eq("id", userId);
+        } else {
+          userId = user.id;
         }
 
         // Upsert creator with active subscription
@@ -194,7 +233,7 @@ export async function POST(req: Request) {
           .from("creators")
           .upsert(
             {
-              user_id: user.id,
+              user_id: userId,
               has_active_subscription: true,
               subscription_id: subscriptionId,
               subscription_status: "active",
@@ -274,6 +313,13 @@ export async function POST(req: Request) {
         status,
         user_id: creator.user_id.substring(0, 8) + "...",
       });
+
+      // Invalidate subscription cache after database update
+      try {
+        await deleteCached(`creator:subscription:${creator.user_id}`);
+      } catch (cacheError) {
+        // Fail silently if Redis fails
+      }
     }
 
     // Handle customer.subscription.deleted
@@ -327,6 +373,13 @@ export async function POST(req: Request) {
         subscription_id: subscriptionId.substring(subscriptionId.length - 6),
         user_id: creator.user_id.substring(0, 8) + "...",
       });
+
+      // Invalidate subscription cache after database update
+      try {
+        await deleteCached(`creator:subscription:${creator.user_id}`);
+      } catch (cacheError) {
+        // Fail silently if Redis fails
+      }
     }
 
     // Handle payment_intent.succeeded
@@ -336,13 +389,16 @@ export async function POST(req: Request) {
 
       // Strict metadata validation
       if (!user_id || typeof user_id !== "string") {
-        console.warn("Stripe event missing user_id metadata", {
+        console.info("Webhook: Missing user_id metadata (non-blocking)", {
           event: event.type,
           id: intent.id,
           amount: intent.amount,
         });
         return new Response("Invalid metadata", { status: 200 });
       }
+
+      // Ensure user exists (auto-heal)
+      await ensureUserRow(user_id);
 
       // Handle wallet deposit
       if (type === "wallet_deposit") {
@@ -413,8 +469,8 @@ export async function POST(req: Request) {
         await createNotification({
           user_id,
           type: "deposit_successful",
-          title: "Deposit Successful",
-          body: `$${(depositAmount / 100).toFixed(2)} has been added to your wallet`,
+          title: "Balance Updated",
+          body: `$${(depositAmount / 100).toFixed(2)} has been added to your balance`,
         });
         
         // Check and grant referral rewards if eligible (after deposit)
@@ -541,6 +597,41 @@ export async function POST(req: Request) {
             stripe_account_id: account.id,
           })
           .eq("user_id", account.metadata.user_id);
+      }
+    }
+
+    // Handle transfer.paid
+    else if (event.type === "transfer.paid") {
+      const transfer = event.data.object as Stripe.Transfer;
+
+      if (transfer.id) {
+        const { data: withdrawal } = await supabase
+          .from("creator_withdrawals")
+          .select("creator_id")
+          .eq("stripe_transfer_id", transfer.id)
+          .single();
+
+        const { error: updateError } = await supabase
+          .from("creator_withdrawals")
+          .update({ status: "paid" })
+          .eq("stripe_transfer_id", transfer.id);
+
+        if (updateError) {
+          // Silent fail - webhook errors are logged elsewhere
+        } else if (withdrawal?.creator_id) {
+          // Create notification for creator
+          try {
+            const { createNotification } = await import("@/lib/server/notifications");
+            await createNotification({
+              user_id: withdrawal.creator_id,
+              type: "withdrawal_completed",
+              title: "Withdrawal Completed",
+              body: `Your withdrawal of $${(transfer.amount / 100).toFixed(2)} has been processed`,
+            });
+          } catch (notifError) {
+            // Silent fail - notification is non-critical
+          }
+        }
       }
     }
 

@@ -13,4 +13,16 @@ export async function setCached(key: string, value: any, ttlSeconds: number) {
   await redis.set(key, value, { ex: ttlSeconds });
 }
 
+export async function deleteCached(key: string) {
+  await redis.del(key);
+}
+
+export async function deleteCachedPattern(pattern: string) {
+  // Get all keys matching pattern
+  const keys = await redis.keys(pattern);
+  if (keys && keys.length > 0) {
+    // Delete all matching keys
+    await redis.del(...keys);
+  }
+}
 

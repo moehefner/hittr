@@ -21,7 +21,6 @@ export async function getUserNotifications(userId: string) {
     .limit(50);
 
   if (error) {
-    console.error("Error fetching notifications:", error);
     return [];
   }
 
@@ -38,7 +37,6 @@ export async function getUnreadCount(userId: string) {
     .eq("is_read", false);
 
   if (error) {
-    console.error("Error fetching unread count:", error);
     return 0;
   }
 
@@ -54,7 +52,6 @@ export async function markNotificationRead(notificationId: string) {
     .eq("id", notificationId);
 
   if (error) {
-    console.error("Error marking notification as read:", error);
     throw new Error("Failed to mark notification as read");
   }
 
@@ -83,8 +80,7 @@ export async function createNotification({
   });
 
   if (error) {
-    console.error("Error creating notification:", error);
-    // Don't throw - notifications are non-critical
+    // Silent fail - notifications are non-critical
     return { success: false };
   }
 

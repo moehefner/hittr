@@ -4,12 +4,14 @@
 import { ParlayUnlockedModal } from "./ParlayUnlockedModal";
 import { UnlockConfirmModal } from "./UnlockConfirmModal";
 import { AddBalanceModal } from "./AddBalanceModal";
-import { useRouter } from "next/navigation";
+import { CreatorProfileModal } from "./CreatorProfileModal";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { getUserBalance } from "@/app/actions/getUserBalance";
 import { getFeedParlays } from "@/app/actions/getFeedParlays";
 import ParlayFeedClient from "@/components/parlay/ParlayFeedClient";
 import { FeedUnlockContext } from "@/components/parlay/FeedUnlockContext";
+import { useCreatorModal } from "@/contexts/CreatorModalContext";
   
   interface Creator {
     name: string;
@@ -19,6 +21,7 @@ import { FeedUnlockContext } from "@/components/parlay/FeedUnlockContext";
     last10: string[];
     avgOdds: string;
     riskDistribution: { low: number; med: number; high: number; extreme: number };
+    isVerified?: boolean;
   }
 
 interface ParlayPick {
@@ -30,7 +33,7 @@ interface ParlayPick {
 }
 
 interface Parlay {
-  id: number;
+  id: string;
   creator: Creator;
   risk: string;
   odds: string;
@@ -41,22 +44,49 @@ interface Parlay {
   interface AppFeedProps {
     activeTab: string;
     activeSport: string;
+    selectedCreator?: {
+      name: string;
+      avatar: string;
+      level: string;
+      winRate: string;
+      last10: string[];
+      followers: string;
+      totalParlays: number;
+      isFollowing?: boolean;
+      userId?: string;
+      isVerified?: boolean;
+    } | null;
+    selectedCreatorUsername?: string | null;
+    openCreatorModal?: (username: string) => Promise<void>;
+    closeCreatorModal?: () => void;
   }
   
-  export function AppFeed({ activeTab, activeSport }: AppFeedProps) {
-  // #region agent log
-  fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'AppFeed.tsx:45',message:'AppFeed render entry',data:{activeTab,activeSport},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-  // #endregion
-  const [unlockedParlay, setUnlockedParlay] = useState<Parlay | null>(null);
+  export function AppFeed({ activeTab, activeSport, selectedCreator: propSelectedCreator, selectedCreatorUsername: propSelectedCreatorUsername, openCreatorModal: propOpenCreatorModal, closeCreatorModal: propCloseCreatorModal }: AppFeedProps) {
+  const [unlockedParlay, setUnlockedParlay] = useState<any | null>(null); // Store FeedParlay object
   const [parlayToUnlock, setParlayToUnlock] = useState<Parlay | null>(null);
+  const [unlockedParlayData, setUnlockedParlayData] = useState<any | null>(null); // Store original FeedParlay for success modal
   const [unlockSuccess, setUnlockSuccess] = useState(false);
   const [userBalanceCents, setUserBalanceCents] = useState(0);
   const [showAddBalanceModal, setShowAddBalanceModal] = useState(false);
   const [parlays, setParlays] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { isAuthenticated } = useAuth();
   const isLoggedIn = isAuthenticated;
+  
+  // Use context if available, otherwise use props (for backward compatibility)
+  let creatorModalContext;
+  try {
+    creatorModalContext = useCreatorModal();
+  } catch {
+    creatorModalContext = null;
+  }
+  
+  const selectedCreator = creatorModalContext?.selectedCreator ?? propSelectedCreator ?? null;
+  const selectedCreatorUsername = creatorModalContext?.selectedCreatorUsername ?? propSelectedCreatorUsername ?? null;
+  const openCreatorModal = creatorModalContext?.openCreatorModal ?? propOpenCreatorModal;
+  const closeCreatorModal = creatorModalContext?.closeCreatorModal ?? propCloseCreatorModal;
 
   // Fetch user balance on mount and when authenticated
     useEffect(() => {
@@ -67,20 +97,23 @@ interface Parlay {
     }
   }, [isAuthenticated]);
 
-  // Fetch parlays on mount
+  // Fetch parlays on mount and when tab/sport changes
     useEffect(() => {
-    getFeedParlays().then((data) => {
-      setParlays(data);
-      setLoading(false);
-    }).catch((err) => {
-      console.error("Failed to load parlays", err);
-      setLoading(false);
-    });
-  }, []);
-
+      setLoading(true);
+    getFeedParlays({ tab: activeTab as any, sport: activeSport })
+      .then((data) => {
+        setParlays(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        // Silent fail - feed will show empty state
+        setLoading(false);
+      });
+    }, [activeTab, activeSport]);
+  
   const handleUnlockClick = async (pick: any) => {
     if (!isLoggedIn) {
-      router.push("/auth");
+      router.push(`/auth?returnTo=/app&unlock=${pick.id}`);
       return;
     }
     
@@ -91,29 +124,69 @@ interface Parlay {
     }
     
     // Convert FeedParlay to Parlay format for modals
+    // Parse leg descriptions (format: "TEAM • MARKET • LINE" or just "TEAM")
+    const formatAmerican = (odds: number): string => {
+      return odds > 0 ? `+${odds}` : `${odds}`;
+    };
+
     setParlayToUnlock({
-      id: parseInt(pick.id),
-            creator: { 
+      id: pick.id,
+      creator: { 
         name: pick.creator_username || "Unknown",
-        avatar: (pick.creator_username || "U").substring(0, 2).toUpperCase(),
+        avatar: pick.creator_avatar_url || (pick.creator_username || "U").substring(0, 2).toUpperCase(),
         level: "",
         winRate: "",
         last10: [],
         avgOdds: "",
         riskDistribution: { low: 0, med: 0, high: 0, extreme: 0 },
+        isVerified: pick.creator_is_verified ?? false,
       },
       risk: pick.risk_level || "medium",
       odds: "",
-      picks: (pick.legs || []).map((leg: any) => ({
-        team: "",
-        market: "",
-        line: "",
-        odds: leg.odds?.toString() || "",
-        isVisible: false,
-      })),
+      picks: (pick.legs || []).map((leg: any) => {
+        // Parse description (format: "TEAM • MARKET • LINE" or just "TEAM")
+        const parts = (leg.description || "").split(" • ");
+        const team = parts[0] || "";
+        const market = parts[1] || "";
+        const line = parts[2] || "";
+        
+        return {
+          team,
+          market,
+          line,
+          odds: leg.odds ? formatAmerican(leg.odds) : "",
+          isVisible: false, // All picks are blurred in unlock modal preview
+        };
+      }),
       unlockPrice: pick.price_cents ? `$${(pick.price_cents / 100).toFixed(2)}` : "Free",
     });
+
+    // Store original FeedParlay object for success modal (will be shown after unlock succeeds)
+    setUnlockedParlayData(pick);
   };
+
+  // Auto-open unlock modal after login if unlock param exists
+  useEffect(() => {
+    if (!isAuthenticated || loading || parlays.length === 0) return;
+
+    const unlockParlayId = searchParams.get("unlock");
+    if (!unlockParlayId) return;
+
+    const targetParlay = parlays.find((p) => p.id === unlockParlayId);
+    if (!targetParlay) return;
+
+    // Remove unlock param from URL
+    const newSearchParams = new URLSearchParams(searchParams.toString());
+    newSearchParams.delete("unlock");
+    const newUrl = newSearchParams.toString() 
+      ? `${window.location.pathname}?${newSearchParams.toString()}`
+      : window.location.pathname;
+    router.replace(newUrl);
+
+    // Trigger unlock modal using existing handler
+    handleUnlockClick(targetParlay);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, loading, parlays]);
 
   const handleConfirmUnlock = async () => {
     if (!parlayToUnlock) return;
@@ -132,13 +205,11 @@ interface Parlay {
       setUserBalanceCents(balanceCents);
     }
     
-    // Show unlocked parlay modal
-    const targetParlay = parlayToUnlock;
-    setTimeout(() => {
-      if (targetParlay) {
-        setUnlockedParlay(targetParlay);
-      }
-    }, 100);
+    // Show success modal with the FeedParlay object stored in handleUnlockClick
+    if (unlockedParlayData) {
+      setUnlockedParlay(unlockedParlayData);
+      setUnlockedParlayData(null); // Clear stored data
+    }
   };
 
   const handleInsufficientBalance = () => {
@@ -162,17 +233,50 @@ interface Parlay {
     setParlayToUnlock(null);
   };
 
-  // #region agent log
-  fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'AppFeed.tsx:148',message:'AppFeed render return',data:{hasContextValue:typeof handleUnlockClick==='function'},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-  // #endregion
-  return (
+  const handleCreatorClick = async (parlay: any) => {
+    const username = parlay.creator_username;
+    if (!username) return;
+
+    if (openCreatorModal) {
+      await openCreatorModal(username);
+    }
+  };
+
+  const handleViewFullProfile = () => {
+    if (selectedCreatorUsername) {
+      router.push(`/creator/${selectedCreatorUsername}`);
+    }
+    if (closeCreatorModal) {
+      closeCreatorModal();
+    }
+  };
+
+        return (
     <FeedUnlockContext.Provider value={handleUnlockClick}>
-      <div className="mt-6">
-        {loading ? (
-          <div className="text-sm text-neutral-500 text-center py-10">Loading feed...</div>
-        ) : (
-          <ParlayFeedClient parlays={parlays} />
-        )}
+      {loading ? (
+          <div className="space-y-6 mt-6">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="bg-black border border-white/10 p-5 space-y-6">
+                <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-none bg-white/5" />
+                  <div className="space-y-2">
+                  <div className="h-3 w-24 bg-white/5" />
+                  <div className="h-2 w-16 bg-white/5" />
+                </div>
+              </div>
+              <div className="h-24 w-full rounded-none bg-white/5" />
+              <div className="flex justify-between items-center">
+                <div className="h-4 w-12 bg-white/5" />
+                <div className="h-10 w-28 rounded-none bg-white/5" />
+          </div>
+        </div>
+          ))}
+                        </div>
+      ) : (
+        <div className="mt-6">
+          <ParlayFeedClient parlays={parlays} onCreatorClick={handleCreatorClick} />
+              </div>
+            )}
         
         {/* Modals stay here */}
       <UnlockConfirmModal
@@ -196,13 +300,19 @@ interface Parlay {
 
       <ParlayUnlockedModal 
         isOpen={!!unlockedParlay}
-        onClose={() => setUnlockedParlay(null)}
-        creator={unlockedParlay?.creator || { name: "", avatar: "", level: "" }}
-        risk={unlockedParlay?.risk || ""}
-        picks={unlockedParlay?.picks || []}
-        totalOdds={unlockedParlay?.odds || ""}
+        onClose={() => {
+          setUnlockedParlay(null);
+          setUnlockedParlayData(null); // Clear stored data on close
+        }}
+        parlay={unlockedParlay}
       />
-      </div>
+
+      <CreatorProfileModal
+        isOpen={!!selectedCreator}
+        onClose={closeCreatorModal || (() => {})}
+        creator={selectedCreator}
+        onViewProfile={handleViewFullProfile}
+      />
     </FeedUnlockContext.Provider>
-    );
-  }
+  );
+}

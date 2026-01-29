@@ -1,11 +1,12 @@
 "use server";
 
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 import { getScoresBySport } from "@/lib/odds/getScores";
 import { determineLegOutcome } from "@/lib/settlement/determineLegOutcome";
+import { deleteCached, deleteCachedPattern } from "@/lib/odds/cache";
 
 export async function settleParlay(parlayId: string) {
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabaseServiceRoleClient();
 
   // Fetch parlay with legs
   const { data: parlay, error: parlayError } = await supabase
@@ -52,6 +53,9 @@ export async function settleParlay(parlayId: string) {
     return;
   }
 
+  // DEV ONLY: Bypass game completion checks when env flag is set
+  const DEV_FORCE_SETTLE = process.env.NEXT_PUBLIC_DEV_FORCE_SETTLE === "true";
+
   // Fetch completed game scores from Odds API
   const games = await getScoresBySport(sportKey);
   if (!games || games.length === 0) {
@@ -75,11 +79,15 @@ export async function settleParlay(parlayId: string) {
       continue;
     }
 
-    // Find completed game scores for this leg
-    const gameScores = games.find((g) => g.id === leg.game_id && g.completed);
+    // Find game scores for this leg
+    // DEV BYPASS: Skip completion check when DEV_FORCE_SETTLE is enabled
+    const gameScores = DEV_FORCE_SETTLE
+      ? games.find((g) => g.id === leg.game_id) // Allow settlement even if not marked completed
+      : games.find((g) => g.id === leg.game_id && g.completed); // Production: require completed flag
+    
     if (!gameScores) {
       allSettled = false;
-      continue; // Game not completed yet
+      continue; // Game not found or not completed yet (in production)
     }
 
     if (!gameScores.scores || gameScores.scores.length < 2) {
@@ -152,6 +160,11 @@ export async function settleParlay(parlayId: string) {
         parlayId: parlay.id,
         error: parlayUpdateError.message,
       });
+    } else {
+      // Invalidate all feed list caches (settled parlay removed from feed)
+      await deleteCachedPattern("feed:list:*");
+      // Invalidate this parlay's cache
+      await deleteCached(`feed:parlay:${parlay.id}`);
     }
   }
 }

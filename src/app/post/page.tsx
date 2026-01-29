@@ -36,6 +36,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { getCreatorEligibility } from "@/app/actions/getCreatorEligibility";
 import { postParlay } from "@/app/actions/postParlay";
+import { getSportLogoUrl } from "@/lib/sports";
 
 // Types
 type Step = "sport" | "game" | "market" | "pick";
@@ -128,6 +129,7 @@ const MARKET_LABELS: Record<string, string> = {
 const SPORT_ICONS: Record<string, React.ElementType> = {
   basketball: Dribbble,
   americanfootball: Activity,
+  baseball: Trophy, // MLB uses Trophy icon
   soccer: Dribbble,
   icehockey: Trophy,
   mma: User,
@@ -137,6 +139,7 @@ const SPORT_ICONS: Record<string, React.ElementType> = {
 const SPORT_COLORS: Record<string, string> = {
   basketball: "from-orange-500/20 to-orange-600/20",
   americanfootball: "from-blue-500/20 to-blue-600/20",
+  baseball: "from-green-500/20 to-green-600/20", // MLB color
   soccer: "from-emerald-500/20 to-emerald-600/20",
   icehockey: "from-cyan-500/20 to-cyan-600/20",
   mma: "from-red-500/20 to-red-600/20",
@@ -202,16 +205,24 @@ export default function ParlayBuilderPage() {
         const res = await fetch("/api/odds/sports");
         const apiSports: ApiSport[] = await res.json();
         
+        // Filter to only core leagues: NBA, NFL, MLB, NHL, NCAAB (optional)
+        const coreSportKeys = [
+          "basketball_nba",
+          "americanfootball_nfl",
+          "baseball_mlb",
+          "icehockey_nhl",
+          "basketball_ncaab", // Optional NCAAB
+        ];
+        
         const supportedSports: Sport[] = apiSports
-          .filter((s) =>
-            ["basketball", "americanfootball", "soccer", "icehockey", "mma"].some((k) =>
-              s.key.includes(k)
-            )
-          )
+          .filter((s) => coreSportKeys.includes(s.key))
           .map((s) => {
-            const sportType = ["basketball", "americanfootball", "soccer", "icehockey", "mma"].find(
-              (k) => s.key.includes(k)
-            ) || "basketball";
+            // Map sport key to type for icon/color
+            let sportType = "basketball";
+            if (s.key.includes("americanfootball")) sportType = "americanfootball";
+            else if (s.key.includes("baseball")) sportType = "baseball";
+            else if (s.key.includes("icehockey")) sportType = "icehockey";
+            else if (s.key.includes("basketball")) sportType = "basketball";
             
             return {
               key: s.key,
@@ -307,17 +318,23 @@ export default function ParlayBuilderPage() {
 
     const marketKeys = new Set<string>();
 
-    // Get game markets from bookmakers
+    // Get game markets from bookmakers (exclude championship/futures markets)
     if (selectedGame.bookmakers && selectedGame.bookmakers.length > 0) {
       const firstBookmaker = selectedGame.bookmakers[0];
       firstBookmaker.markets.forEach((market) => {
-        if (MARKET_LABELS[market.key]) {
+        // Filter out championship/futures markets
+        const isChampionshipMarket = market.key.includes("championship") || 
+                                     market.key.includes("winner") ||
+                                     market.key.includes("futures") ||
+                                     market.key.includes("outright");
+        
+        if (MARKET_LABELS[market.key] && !isChampionshipMarket) {
           marketKeys.add(market.key);
         }
       });
     }
 
-    // Add player props markets
+    // Add player props markets (player props are never championship markets)
     playerPropsMarkets.forEach((propMarket) => {
       if (MARKET_LABELS[propMarket.key]) {
         marketKeys.add(propMarket.key);
@@ -564,9 +581,6 @@ export default function ParlayBuilderPage() {
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Secure your next winning ticket</p>
             </div>
           </div>
-          <Badge className="bg-primary/10 text-primary border-none text-[10px] font-black uppercase px-3 py-1">
-            BETA ACCESS
-          </Badge>
         </div>
       </header>
 
@@ -593,6 +607,7 @@ export default function ParlayBuilderPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                   {sports.map((sport) => {
                     const Icon = sport.icon;
+                    const sportLogoUrl = getSportLogoUrl(sport.name);
                     return (
                       <motion.div
                         key={sport.key}
@@ -605,8 +620,12 @@ export default function ParlayBuilderPage() {
                         )}
                       >
                         <div className={cn("absolute inset-0 bg-gradient-to-br opacity-0 group-hover:opacity-100 transition-opacity", sport.color)} />
-                        <div className="p-5 rounded-[1.5rem] bg-white/5 group-hover:bg-primary/20 group-hover:text-primary transition-all relative z-10">
-                          <Icon className="h-8 w-8" />
+                        <div className="p-5 rounded-[1.5rem] bg-white/5 group-hover:bg-primary/20 group-hover:text-primary transition-all relative z-10 flex items-center justify-center">
+                          {sportLogoUrl ? (
+                            <img src={sportLogoUrl} alt={sport.name} className="h-8 w-8" />
+                          ) : (
+                            <Icon className="h-8 w-8" />
+                          )}
                         </div>
                         <span className="font-black uppercase tracking-tighter text-sm relative z-10">{sport.name}</span>
                       </motion.div>
@@ -646,11 +665,24 @@ export default function ParlayBuilderPage() {
                 </div>
               ) : (
                 <div className="space-y-8">
-                  {Object.entries(gamesByDate).map(([dateKey, dateGames]) => (
-                    <div key={dateKey} className="space-y-4">
-                      <h3 className="text-lg font-black uppercase tracking-tighter text-zinc-400 border-b border-white/5 pb-2">
-                        {formatDateHeader(dateGames[0].commence_time)}
-                      </h3>
+                  {Object.entries(gamesByDate).map(([dateKey, dateGames]) => {
+                    const firstGame = dateGames[0];
+                    const sportTitle = firstGame?.sport_title || "";
+                    const sportLogoUrl = getSportLogoUrl(sportTitle);
+                    return (
+                      <div key={dateKey} className="space-y-4">
+                        <div className="flex items-center gap-3 border-b border-white/5 pb-2">
+                          {sportLogoUrl && (
+                            <img 
+                              src={sportLogoUrl} 
+                              alt={sportTitle}
+                              className="w-10 h-10"
+                            />
+                          )}
+                          <h3 className="text-lg font-black uppercase tracking-tighter text-zinc-400">
+                            {formatDateHeader(firstGame.commence_time)}
+                          </h3>
+                        </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {dateGames.map((game) => (
                           <motion.div
@@ -685,7 +717,8 @@ export default function ParlayBuilderPage() {
                         ))}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </motion.div>

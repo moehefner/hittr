@@ -3,6 +3,7 @@
 import { useContext } from "react";
 import { FeedCard } from "@/components/app/FeedCard";
 import { FeedUnlockContext } from "./FeedUnlockContext";
+import { motion, AnimatePresence } from "framer-motion";
 
 type ParlayLeg = {
   id: string;
@@ -13,16 +14,24 @@ type ParlayLeg = {
 type FeedParlay = {
   id: string;
   creator_username: string | null;
+  creator_avatar_url?: string | null;
+  creator_is_verified?: boolean;
   caption: string | null;
   sport: string | null;
   risk_level: string | null;
   locked: boolean;
   price_cents: number | null;
+  status: "pending" | "won" | "lost" | "void";
+  winRate: string;
+  unlock_count: number;
+  like_count: number;
+  is_liked_by_user: boolean;
   legs: ParlayLeg[];
 };
 
 type Props = {
   parlays: FeedParlay[];
+  onCreatorClick?: (parlay: FeedParlay) => void;
 };
 
 /* ---------------- ODDS HELPERS ---------------- */
@@ -43,7 +52,7 @@ function formatAmerican(odds: number): string {
 
 /* ------------------------------------------------ */
 
-export default function ParlayFeedClient({ parlays }: Props) {
+export default function ParlayFeedClient({ parlays, onCreatorClick }: Props) {
   const onUnlock = useContext(FeedUnlockContext);
 
   if (!parlays || parlays.length === 0) {
@@ -55,55 +64,86 @@ export default function ParlayFeedClient({ parlays }: Props) {
   }
 
   return (
-    <div className="space-y-8">
-      {parlays.map((parlay) => {
-        // Combined odds calculation
-        const combinedDecimal = parlay.legs.reduce(
-          (acc, leg) => acc * americanToDecimal(leg.odds),
-          1
-        );
+    <div className="space-y-6 mt-6">
+      <AnimatePresence mode="popLayout">
+        {parlays.map((parlay) => {
+          // Combined odds calculation
+          const combinedDecimal = parlay.legs.reduce(
+            (acc, leg) => acc * americanToDecimal(leg.odds),
+            1
+          );
 
-        const combinedAmerican = decimalToAmerican(combinedDecimal);
-        const combinedOdds = formatAmerican(combinedAmerican);
+          const combinedAmerican = decimalToAmerican(combinedDecimal);
+          const combinedOdds = formatAmerican(combinedAmerican);
 
-        return (
-          <FeedCard
-            key={parlay.id}
-            pick={{
-              creator: {
-                name: parlay.creator_username ?? "Unknown",
-                avatar: (parlay.creator_username ?? "U")
-                  .slice(0, 2)
-                  .toUpperCase(),
-                level: "1",
-              },
-              caption: parlay.caption ?? undefined,
-              risk: parlay.risk_level ?? "low",
-              odds: combinedOdds,
-              likes: 0,
-              tails: 0,
-              winRate: "60%",
-              isLocked: parlay.locked,
-              unlockPrice:
-                parlay.price_cents === null || parlay.price_cents === 0
-                  ? "Free"
-                  : `$${(parlay.price_cents / 100).toFixed(2)}`,
-              picks: parlay.legs.map((leg) => ({
-                team: leg.description,
-                market: "",
-                line: "",
-                odds: formatAmerican(leg.odds),
-                isVisible: !parlay.locked,
-              })),
-            }}
-            onUnlock={
-              parlay.locked && onUnlock
-                ? () => onUnlock(parlay)
-                : undefined
-            }
-          />
-        );
-      })}
+          return (
+            <motion.div
+              key={parlay.id}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.3 }}
+            >
+              <FeedCard
+                pick={{
+                  id: parlay.id,
+                  creator: {
+                    name: parlay.creator_username ?? "Unknown",
+                    avatar: parlay.creator_avatar_url ?? (parlay.creator_username ?? "U")
+                      .slice(0, 2)
+                      .toUpperCase(),
+                    level: "1",
+                    isVerified: parlay.creator_is_verified ?? false,
+                  },
+                  caption: parlay.caption ?? undefined,
+                  risk: parlay.risk_level ?? "low",
+                  odds: combinedOdds,
+                  likes: parlay.like_count ?? 0,
+                  tails: parlay.unlock_count ?? 0,
+                  isLiked: parlay.is_liked_by_user ?? false,
+                  winRate: parlay.winRate,
+                  isLocked: parlay.locked,
+                  unlockPrice:
+                    parlay.price_cents === null || parlay.price_cents === 0
+                      ? "Free"
+                      : `$${(parlay.price_cents / 100).toFixed(2)}`,
+                  sport: parlay.sport ?? undefined,
+                  picks: parlay.legs.map((leg, legIdx) => {
+                    // If unlocked: all legs visible
+                    // If locked AND only 1 leg: always blurred
+                    // If locked AND 2+ legs: first leg visible, rest blurred
+                    let isVisible = false;
+                    if (!parlay.locked) {
+                      isVisible = true;
+                    } else {
+                      if (parlay.legs.length === 1) {
+                        isVisible = false; // Single leg always blurred when locked
+                      } else {
+                        isVisible = legIdx === 0; // First leg visible, rest blurred when locked
+                      }
+                    }
+                    return {
+                      team: leg.description,
+                      market: "",
+                      line: "",
+                      odds: formatAmerican(leg.odds),
+                      isVisible,
+                    };
+                  }),
+                }}
+                status={parlay.status}
+                winRate={parlay.winRate}
+                onCreatorClick={onCreatorClick ? () => onCreatorClick(parlay) : undefined}
+                onUnlock={
+                  parlay.locked && parlay.status === "pending" && onUnlock
+                    ? () => onUnlock(parlay)
+                    : undefined
+                }
+              />
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 }

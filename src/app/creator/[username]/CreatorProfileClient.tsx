@@ -21,21 +21,57 @@ import {
 } from "lucide-react";
 import { FeedCard } from "@/components/app/FeedCard";
 import Link from "next/link";
-import { AppHeader } from "@/components/app/AppHeader";
 import { UnlockConfirmModal } from "@/components/app/UnlockConfirmModal";
 import { ParlayUnlockedModal } from "@/components/app/ParlayUnlockedModal";
+import { ShareModal } from "@/components/app/ShareModal";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { followCreator } from "@/app/actions/followCreator";
+import { unfollowCreator } from "@/app/actions/unfollowCreator";
 
 interface CreatorProfileClientProps {
   username: string;
+  creatorId: string;
+  avatarUrl?: string | null;
+  bio?: string | null;
+  isVerified: boolean;
+  followerCount: number;
+  joinedAt: string;
+  isFollowingInitial: boolean;
+  parlays?: any[];
+  winRate?: string;
+  wins: number;
+  losses: number;
+  dashboardStats?: {
+    profileViews: number;
+    totalUnlocks: number;
+    revenue: number;
+    conversion: number;
+  } | null;
 }
 
-export function CreatorProfileClient({ username }: CreatorProfileClientProps) {
+export function CreatorProfileClient({
+  username,
+  creatorId,
+  avatarUrl,
+  bio,
+  isVerified,
+  followerCount: initialFollowerCount,
+  joinedAt,
+  isFollowingInitial,
+  parlays = [],
+  winRate = "--",
+  wins,
+  losses,
+  dashboardStats = null,
+}: CreatorProfileClientProps) {
   const [parlayToUnlock, setParlayToUnlock] = useState<any>(null);
   const [unlockedParlay, setUnlockedParlay] = useState<any>(null);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [unlockSuccess, setUnlockSuccess] = useState(false);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(isFollowingInitial);
+  const [followersCount, setFollowersCount] = useState(initialFollowerCount);
 
   const handleUnlockClick = (pick: any) => {
     setParlayToUnlock(pick);
@@ -62,176 +98,220 @@ export function CreatorProfileClient({ username }: CreatorProfileClientProps) {
     }, 2000);
   };
 
-  const creatorStats = [
-    { label: "Win Rate", value: "68.2%", icon: CheckCircle2, trend: "+2.4%", color: "text-primary" },
-    { label: "Avg Odds", value: "+145", icon: Zap, trend: "Stable", color: "text-white" },
-    { label: "Total Picks", value: "1,240", icon: BarChart3, trend: "+45", color: "text-white" },
-  ];
+  const totalPicks = parlays.reduce((sum, parlay) => {
+    return sum + (Array.isArray(parlay.parlay_legs) ? parlay.parlay_legs.length : 0);
+  }, 0);
 
-  const recentParlays = [
-    {
-      id: 1,
-      creator: { name: username, avatar: username.substring(0, 2).toUpperCase(), level: "4" },
-      risk: "High",
-      odds: "+450",
-      likes: 124,
-      tails: 45,
-      isLocked: false,
-      sport: "nba",
-      winRate: "68%",
-      picks: [
-        { team: "Lakers", market: "ML", line: "vs GSW", odds: "-110", isVisible: true },
-        { team: "Knicks", market: "Spread", line: "-4.5", odds: "-110", isVisible: true },
-        { team: "Suns", market: "Total", line: "O 224.5", odds: "-110", isVisible: true },
-      ]
-    },
-    {
-      id: 2,
-      creator: { name: username, avatar: username.substring(0, 2).toUpperCase(), level: "4" },
-      risk: "Medium",
-      odds: "+220",
-      likes: 89,
-      tails: 12,
-      isLocked: true,
-      unlockPrice: "$4.99",
-      sport: "nfl",
-      winRate: "68%",
-      picks: [
-        { team: "Eagles", market: "ML", line: "vs DAL", odds: "-145", isVisible: false },
-        { team: "Chiefs", market: "Spread", line: "-3.5", odds: "-110", isVisible: false },
-      ]
-    },
-    {
-      id: 3,
-      creator: { name: username, avatar: username.substring(0, 2).toUpperCase(), level: "4" },
-      risk: "Low",
-      odds: "-110",
-      likes: 245,
-      tails: 156,
-      isLocked: false,
-      sport: "mlb",
-      winRate: "68%",
-      picks: [
-        { team: "Dodgers", market: "Run Line", line: "-1.5", odds: "-110", isVisible: true },
-      ]
-    }
+  const getWRColor = (wr: string) => {
+    const rate = parseFloat(wr.replace('%', ''));
+    if (isNaN(rate) || rate < 50) return 'text-white';
+    if (rate <= 65) return 'text-yellow-500';
+    return 'text-green-500';
+  };
+
+  const creatorStats = [
+    { label: "Win Rate", value: winRate || "68.2%", icon: CheckCircle2, trend: "", color: getWRColor(winRate || "68.2%"), isWinLoss: false },
+    { label: "Win/Loss", value: `W-${wins} / L-${losses}`, icon: Zap, trend: "", color: "text-white", isWinLoss: true, wins, losses },
+    { label: "Total Picks", value: totalPicks.toString(), icon: BarChart3, trend: "", color: "text-white", isWinLoss: false },
   ];
 
   return (
     <div className="min-h-screen hero-gradient text-white font-sans selection:bg-primary/20">
-      <AppHeader />
       
-      <main className="container mx-auto px-4 py-12 max-w-6xl">
-        <Link href="/app" className="inline-flex items-center gap-3 text-[10px] font-black uppercase tracking-[0.4em] text-zinc-500 hover:text-primary transition-all mb-12 group">
+      <main className="container mx-auto px-4 pt-8 pb-12 max-w-5xl">
+        <Link href="/app" className="inline-flex items-center gap-2 text-sm font-black uppercase tracking-tight text-white/40 hover:text-white transition-all mb-10 group">
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          BACK TO HUB
+          Back to app
         </Link>
 
-        {/* Creator Profile Header */}
-        <section className="relative mb-12">
-          <div className="glass-card rounded-[3rem] p-10 sm:p-14 border border-white/5 relative overflow-hidden group">
-            <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 blur-[100px] -mr-48 -mt-48 rounded-full" />
-            
-            <div className="relative z-10 flex flex-col lg:flex-row items-center lg:items-start justify-between gap-12">
-              <div className="flex flex-col sm:flex-row items-center sm:items-start gap-10 text-center sm:text-left">
-                <div className="relative">
-                  <div className="absolute inset-0 bg-primary/20 blur-2xl group-hover:bg-primary/30 transition-all" />
-                  <Avatar className="w-28 h-28 sm:w-40 sm:h-40 rounded-[2.5rem] border-4 border-black relative z-10 bg-zinc-900 ring-2 ring-white/5">
-                    <AvatarFallback className="bg-gradient-to-br from-zinc-800 to-zinc-950 text-4xl font-black rounded-[2.5rem]">
-                      {username.substring(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="absolute -bottom-2 -right-2 w-12 h-12 bg-primary text-black flex items-center justify-center z-20 rounded-2xl shadow-[0_0_30px_rgba(255,102,0,0.5)] rotate-12 group-hover:rotate-0 transition-transform">
-                    <Shield className="w-6 h-6" />
+        <section className="mb-16">
+          <div className="flex flex-col items-center text-center mb-12">
+              <Avatar className="w-24 h-24 rounded-none border border-white/10 bg-zinc-900 mb-8">
+                <AvatarImage src={avatarUrl || undefined} />
+                <AvatarFallback className="bg-zinc-900 text-3xl font-black uppercase tracking-tighter text-white/80">
+                  {username.substring(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              
+              <div className="flex items-center gap-3 mb-3">
+                <h1 className="text-4xl font-black uppercase tracking-tighter text-white">{username}</h1>
+                {isVerified && (
+                  <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center">
+                    <Check className="w-2.5 h-2.5 text-white" />
                   </div>
-                </div>
-                
-                <div className="flex flex-col justify-center pt-2">
-                  <div className="flex flex-col sm:flex-row items-center gap-5 mb-4">
-                    <h1 className="text-5xl sm:text-6xl font-black uppercase tracking-tighter drop-shadow-2xl">@{username}</h1>
-                    <Badge className="bg-primary/10 text-primary border border-primary/20 px-4 py-2 rounded-xl font-black text-[10px]">VERIFIED CREATOR</Badge>
-                  </div>
-                  
-                  <div className="flex flex-col gap-2 mb-10">
-                    <p className="text-sm sm:text-xl font-black text-primary uppercase tracking-[0.2em] flex items-center gap-3 justify-center sm:justify-start">
-                      <Users className="w-5 h-5" /> 12,400 ACTIVE TAILS
-                    </p>
-                    <p className="text-[10px] font-black text-zinc-500 uppercase tracking-[0.4em] flex items-center gap-3 justify-center sm:justify-start">
-                      <Clock className="w-4 h-4" /> ACTIVATED DEC 2024
-                    </p>
-                  </div>
-                </div>
+                )}
               </div>
-
-              <div className="flex flex-col gap-4 w-full sm:w-auto min-w-[240px]">
-                <Button className="w-full h-16 bg-primary hover:bg-primary/90 text-black font-black uppercase text-sm tracking-[0.1em] rounded-2xl shadow-xl shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98] group">
-                  Follow <Sparkles className="w-5 h-5 ml-2 group-hover:animate-pulse" />
+              
+              {bio && (
+                <p className="text-sm font-black text-white mb-4">{bio}</p>
+              )}
+              
+                <p className="text-base font-black uppercase tracking-tight text-white/60 mb-8">
+                  <span className="text-orange-500 text-2xl">{followersCount.toLocaleString()}</span> <span className="text-white">followers</span>
+                </p>
+              
+              <div className="flex items-center gap-3 mb-4">
+                <Button 
+                  onClick={async () => {
+                    const previousFollowing = isFollowing;
+                    const previousCount = followersCount;
+                    
+                    // Optimistic update
+                    setIsFollowing(!isFollowing);
+                    setFollowersCount(prev => prev + (previousFollowing ? -1 : 1));
+                    
+                    try {
+                      if (previousFollowing) {
+                        const result = await unfollowCreator(creatorId);
+                        if (!result.success) {
+                          // Roll back on error
+                          setIsFollowing(previousFollowing);
+                          setFollowersCount(previousCount);
+                        }
+                      } else {
+                        const result = await followCreator(creatorId);
+                        if (!result.success) {
+                          // Roll back on error
+                          setIsFollowing(previousFollowing);
+                          setFollowersCount(previousCount);
+                        }
+                      }
+                    } catch (error) {
+                      // Roll back on error
+                      setIsFollowing(previousFollowing);
+                      setFollowersCount(previousCount);
+                      console.error("Error toggling follow:", error);
+                    }
+                  }}
+                  className={`h-10 px-6 text-black text-sm font-black uppercase tracking-wide rounded-full transition-all ${
+                    isFollowing 
+                      ? "bg-white/10 hover:bg-white/20 text-white border border-white/20" 
+                      : "bg-primary hover:bg-primary/90"
+                  }`}
+                >
+                  {isFollowing ? "Following" : "Follow"}
                 </Button>
-                <Button variant="ghost" className="w-full h-16 bg-white/5 text-white font-black uppercase text-[10px] tracking-[0.3em] rounded-2xl border border-white/5 hover:bg-white/10 transition-all">
-                  <Share2 className="w-4 h-4 mr-2" /> Share Profile
-                </Button>
+<Button variant="ghost" className="h-10 px-4 bg-white/5 text-white/70 text-sm font-black rounded-full border border-white/10 hover:bg-white/10 transition-all" onClick={() => setIsShareModalOpen(true)}>
+                    <Share2 className="w-4 h-4" />
+                  </Button>
               </div>
+              
+              {joinedAt && (
+                <p className="text-sm font-black uppercase tracking-[0.2em] text-white/40">Joined {joinedAt}</p>
+              )}
             </div>
-          </div>
-        </section>
 
-        {/* Stats Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 mb-16">
-          {creatorStats.map((stat, i) => (
-            <motion.div
-              key={stat.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.1 }}
-              whileHover={{ y: -8 }}
-              className="glass-card p-10 rounded-[2.5rem] border border-white/5 relative overflow-hidden group transition-all hover:border-primary/30"
-            >
-              <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-20 transition-opacity">
-                <stat.icon className="w-16 h-16 text-primary" />
-              </div>
-              <p className="text-[10px] font-black text-zinc-500 uppercase tracking-[0.4em] mb-4">{stat.label}</p>
-              <div className="flex items-baseline gap-3">
-                <p className={cn("text-5xl font-black uppercase tracking-tighter", stat.color)}>{stat.value}</p>
-                <span className="text-[10px] font-black text-primary/60 uppercase tracking-widest">{stat.trend}</span>
-              </div>
-            </motion.div>
-          ))}
+          <div className="grid grid-cols-3 gap-4 max-w-xl mx-auto">
+            {creatorStats.map((stat, i) => (
+              <motion.div
+                key={stat.label}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.05 }}
+                className="py-6 px-4 text-center border-t border-white/5 hover:border-white/10 transition-all"
+              >
+                <p className="text-xs font-black text-white uppercase tracking-[0.2em] mb-3">{stat.label}</p>
+                {stat.isWinLoss ? (
+                  <p className="text-xl font-black uppercase tracking-tighter">
+                    <span className="text-green-500">W</span>
+                    <span className="text-white">-{stat.wins} / </span>
+                    <span className="text-red-500">L</span>
+                    <span className="text-white">-{stat.losses}</span>
+                  </p>
+                ) : (
+                  <p className={cn("text-3xl font-black uppercase tracking-tighter", stat.color)}>{stat.value}</p>
+                )}
+              </motion.div>
+            ))}
+          </div>
         </section>
 
         {/* Recent Parlays Feed */}
-        <section className="space-y-10">
-          <div className="flex items-end justify-between border-b border-white/5 pb-8">
-            <div className="flex flex-col gap-2">
-              <h2 className="text-3xl font-black uppercase tracking-tighter flex items-center gap-4">
-                <Target className="w-8 h-8 text-primary" />
-                RECENT SIGNALS
-              </h2>
-              <p className="text-[10px] font-black text-zinc-500 uppercase tracking-[0.3em]">Institutional grade picks for the community</p>
-            </div>
-          </div>
+        <section className="space-y-8">
+          <h2 className="text-xl font-black uppercase tracking-tighter text-white/80 border-b border-white/5 pb-4">
+            Recent Signals
+          </h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {recentParlays.map((parlay) => (
-              <FeedCard 
-                key={parlay.id} 
-                pick={parlay as any} 
-                onUnlock={() => handleUnlockClick(parlay)}
-              />
-            ))}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {parlays.length > 0 ? (
+              parlays.map((parlay) => {
+                const legs = Array.isArray(parlay.parlay_legs) ? parlay.parlay_legs : [];
+                const combinedDecimal = legs.reduce(
+                  (acc: number, leg: any) => {
+                    const odds = leg.odds || 0;
+                    const decimal = odds > 0 ? odds / 100 + 1 : 100 / Math.abs(odds) + 1;
+                    return acc * decimal;
+                  },
+                  1
+                );
+                const combinedAmerican = combinedDecimal >= 2 
+                  ? Math.round((combinedDecimal - 1) * 100)
+                  : Math.round(-100 / (combinedDecimal - 1));
+                const combinedOdds = combinedAmerican > 0 ? `+${combinedAmerican}` : `${combinedAmerican}`;
+                const isSettled = parlay.status === "won" || parlay.status === "lost";
+
+                return (
+                  <FeedCard
+                    key={parlay.id}
+                    pick={{
+                      creator: {
+                        name: username,
+                        avatar: username.substring(0, 2).toUpperCase(),
+                        level: "1",
+                      },
+                      caption: parlay.caption || undefined,
+                      risk: parlay.risk_level || "medium",
+                      odds: combinedOdds,
+                      likes: parlay.like_count || 0,
+                      tails: parlay.unlock_count || 0,
+                      isLiked: parlay.is_liked_by_user || false,
+                      id: parlay.id,
+                      winRate: winRate,
+                      isLocked: parlay.locked || false,
+                      unlockPrice: parlay.price_cents && parlay.price_cents > 0
+                        ? `$${(parlay.price_cents / 100).toFixed(2)}`
+                        : "Free",
+                      sport: parlay.sport || undefined,
+                      picks: legs.map((leg: any) => ({
+                        team: leg.description || "",
+                        market: "",
+                        line: "",
+                        odds: leg.odds ? (leg.odds > 0 ? `+${leg.odds}` : leg.odds.toString()) : "",
+                        isVisible: !parlay.locked || isSettled,
+                      })),
+                    }}
+                    status={(parlay.status || "pending") as "pending" | "won" | "lost" | "void"}
+                    winRate={winRate}
+                    onUnlock={
+                      parlay.locked && parlay.status === "pending"
+                        ? () => handleUnlockClick(parlay)
+                        : undefined
+                    }
+                    compact
+                  />
+                );
+              })
+            ) : (
+              <div className="col-span-full text-center py-12 text-zinc-500">
+                <p className="text-sm font-black uppercase tracking-widest">No parlays posted yet</p>
+              </div>
+            )}
           </div>
         </section>
       </main>
 
-      <UnlockConfirmModal
-        isOpen={!!parlayToUnlock}
-        onClose={() => setParlayToUnlock(null)}
-        onConfirm={handleConfirmUnlock}
-        isLoading={isUnlocking}
-        isSuccess={unlockSuccess}
-        creator={parlayToUnlock?.creator}
-        price={parlayToUnlock?.unlockPrice}
-        parlaySummary={parlayToUnlock?.picks as any}
-      />
+      {parlayToUnlock && (
+        <UnlockConfirmModal
+          isOpen={!!parlayToUnlock}
+          onClose={() => setParlayToUnlock(null)}
+          onConfirm={handleConfirmUnlock}
+          parlayId={parlayToUnlock.id || ""}
+          priceCents={parlayToUnlock.unlockPrice ? parseFloat(parlayToUnlock.unlockPrice.replace("$", "")) * 100 : 0}
+          currentBalanceCents={0}
+          creator={parlayToUnlock?.creator}
+          parlaySummary={parlayToUnlock?.picks as any}
+        />
+      )}
 
       <ParlayUnlockedModal 
         isOpen={!!unlockedParlay}
@@ -241,6 +321,13 @@ export function CreatorProfileClient({ username }: CreatorProfileClientProps) {
         picks={unlockedParlay?.picks || []}
         totalOdds={unlockedParlay?.odds || ""}
       />
-    </div>
+
+        <ShareModal
+          isOpen={isShareModalOpen}
+          onClose={() => setIsShareModalOpen(false)}
+          parlayUrl={typeof window !== "undefined" ? window.location.href : `https://hittr.com/creator/${username}`}
+          parlayTitle={`Check out ${username}'s profile on Hittr!`}
+        />
+      </div>
   );
 }

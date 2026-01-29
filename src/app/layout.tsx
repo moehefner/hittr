@@ -3,6 +3,7 @@ import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { VisualEditsMessenger } from "orchids-visual-edits";
 import { AuthProvider } from "@/providers/AuthProvider";
+import { CreatorModalProvider } from "@/contexts/CreatorModalContext";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -30,7 +31,9 @@ export default function RootLayout({
         className={`${plusJakartaSans.variable} ${inter.variable} antialiased font-sans`}
       >
         <AuthProvider>
-          {children}
+          <CreatorModalProvider>
+            {children}
+          </CreatorModalProvider>
         </AuthProvider>
         <VisualEditsMessenger />
       </body>

@@ -2,6 +2,8 @@
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getOrCreateUserRow } from "@/lib/server/getOrCreateUser";
+import { deleteCached } from "@/lib/odds/cache";
+import { rateLimit } from "@/lib/rateLimit";
 
 export type UnlockResult =
   | { success: true }
@@ -18,16 +20,31 @@ export async function unlockParlay(parlayId: string): Promise<UnlockResult> {
     throw new Error("NOT_AUTHENTICATED");
   }
 
+  // Rate limiting: 5 unlock attempts per 60 seconds per user
+  const rateLimitResult = await rateLimit(
+    `unlock:user:${authUser.id}`,
+    5,
+    60
+  );
+
+  if (!rateLimitResult.allowed) {
+    throw new Error("Too many unlock attempts. Please wait a moment.");
+  }
+
   const user = await getOrCreateUserRow(authUser);
 
   const { data: parlay } = await supabase
     .from("parlays")
-    .select("id, creator_id, unlock_price")
+    .select("id, creator_id, price_cents, status")
     .eq("id", parlayId)
     .single();
 
   if (!parlay) {
     throw new Error("PARLAY_NOT_FOUND");
+  }
+
+  if (parlay.status !== "pending") {
+    throw new Error("CANNOT_UNLOCK_SETTLED_PARLAY");
   }
 
   if (parlay.creator_id === user.id) {
@@ -45,33 +62,37 @@ export async function unlockParlay(parlayId: string): Promise<UnlockResult> {
     return { success: false, reason: "ALREADY_UNLOCKED" };
   }
 
-  const price = Number(parlay.unlock_price ?? 0);
+  const price = Number(parlay.price_cents ?? 0);
 
-  if (price > 0 && Number(user.balance) < price) {
-    return { success: false, reason: "INSUFFICIENT_BALANCE" };
-  }
-
-  if (price > 0) {
-    const { error: balanceError } = await supabase
-      .from("users")
-      .update({ balance: Number(user.balance) - price })
-      .eq("id", user.id);
-
-    if (balanceError) {
-      throw new Error("BALANCE_UPDATE_FAILED");
+  // Use transaction-safe RPC function
+  const { data: result, error: rpcError } = await supabase.rpc(
+    "unlock_parlay_safe",
+    {
+      p_user_id: user.id,
+      p_parlay_id: parlay.id,
+      p_unlock_price: price,
     }
+  );
+
+  if (rpcError) {
+    console.error("RPC unlock error:", rpcError);
+    throw new Error("UNLOCK_FAILED");
   }
 
-  const { error: unlockError } = await supabase
-    .from("parlay_unlocks")
-    .insert({
-      user_id: user.id,
-      parlay_id: parlay.id,
-    });
-
-  if (unlockError) {
-    throw new Error("UNLOCK_INSERT_FAILED");
+  if (!result || !result.success) {
+    const reason = result?.reason || "UNLOCK_FAILED";
+    if (
+      reason === "INSUFFICIENT_BALANCE" ||
+      reason === "ALREADY_UNLOCKED" ||
+      reason === "CANNOT_UNLOCK_OWN"
+    ) {
+      return { success: false, reason: reason as any };
+    }
+    throw new Error(reason);
   }
+
+  // Invalidate parlay cache
+  await deleteCached(`feed:parlay:${parlayId}`);
 
   return { success: true };
 }

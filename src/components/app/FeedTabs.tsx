@@ -9,20 +9,20 @@ interface FeedTabsProps {
 
 export function FeedTabs({ activeTab, setActiveTab }: FeedTabsProps) {
   const tabs = [
-    { id: "top", label: "Top Today" },
-    { id: "community", label: "Community" },
-    { id: "trusted", label: "Trusted" },
+    { id: "trending", label: "Trending" },
+    { id: "unlocked", label: "Top Free" },
+    { id: "creators", label: "Top Creators" },
   ];
 
   return (
-    <div className="flex items-center gap-0 border-b border-white/10 overflow-x-auto no-scrollbar">
+    <div className="flex items-center justify-between border-b border-white/10">
       {tabs.map((tab) => (
         <button
           key={tab.id}
           onClick={() => setActiveTab(tab.id)}
-            className={`relative px-8 py-4 text-[10px] font-black uppercase tracking-[0.2em] transition-all whitespace-nowrap ${
-              activeTab === tab.id ? "text-white" : "text-muted-foreground/60 hover:text-white"
-            }`}
+          className={`relative flex-1 py-4 text-[10px] font-black uppercase tracking-[0.15em] transition-all text-center ${
+            activeTab === tab.id ? "text-white" : "text-muted-foreground/60 hover:text-white"
+          }`}
         >
           {tab.label}
           {activeTab === tab.id && (

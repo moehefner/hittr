@@ -1,24 +1,64 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ArrowRight, User, Mail, Lock, ChevronRight, Trophy, Zap, Activity } from "lucide-react";
+import { ArrowRight, User, Mail, Lock, ChevronRight, Trophy, Zap, Activity, CheckCircle2, AlertCircle } from "lucide-react";
 import Link from "next/link";
 import { supabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function AuthPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuthPageInner />
+    </Suspense>
+  );
+}
+
+function AuthPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = supabaseBrowserClient;
   const [activeTab, setActiveTab] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
   const [loading, setLoading] = useState(false);
+  const [emailSent, setEmailSent] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const returnTo = searchParams.get("returnTo") || "/app";
+  const unlock = searchParams.get("unlock");
+
+  // Check for email confirmation session on mount and listen for auth changes
+  useEffect(() => {
+    let mounted = true;
+
+    const checkSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session && mounted) {
+        router.replace("/app");
+      }
+    };
+
+    checkSession();
+
+    // Listen for auth state changes (handles email confirmation)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && session && mounted) {
+        router.replace("/app");
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [router]);
 
   return (
     <div className="min-h-screen bg-black text-white font-sans selection:bg-primary selection:text-black flex items-center justify-center p-4 md:p-8 overflow-hidden relative">
@@ -97,6 +137,12 @@ export default function AuthPage() {
                 transition={{ duration: 0.2 }}
               >
                 <TabsContent value="signin" className="mt-0 space-y-6">
+                    {authError && (
+                      <div className="glass-card p-4 rounded-[1.5rem] border border-red-500/20 bg-red-500/5 flex items-center gap-3">
+                        <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
+                        <p className="text-sm font-black text-red-500 uppercase tracking-tight">Invalid email or password</p>
+                      </div>
+                    )}
                     <div className="space-y-4">
                       <div className="space-y-2">
                         <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Email or Username</Label>
@@ -104,7 +150,10 @@ export default function AuthPage() {
                           <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20 group-focus-within:text-primary transition-colors" />
                           <Input 
                             value={email}
-                            onChange={(e) => setEmail(e.target.value)}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              setAuthError(null);
+                            }}
                             placeholder="email or username" 
                             className="h-14 pl-12 bg-white/5 border-white/10 rounded-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all font-bold uppercase text-xs" 
                           />
@@ -113,14 +162,17 @@ export default function AuthPage() {
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
                         <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Password</Label>
-                        <button className="text-[9px] font-black uppercase tracking-widest text-primary hover:text-primary/80 transition-colors">Forgot Password?</button>
+                        <Link href="/auth/forgot-password" className="text-[9px] font-black uppercase tracking-widest text-primary hover:text-primary/80 transition-colors">Forgot Password?</Link>
                       </div>
                       <div className="relative group">
                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20 group-focus-within:text-primary transition-colors" />
                         <Input 
                           type="password"
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            setAuthError(null);
+                          }}
                           placeholder="••••••••" 
                           className="h-14 pl-12 bg-white/5 border-white/10 rounded-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all font-bold text-xs" 
                         />
@@ -130,6 +182,7 @@ export default function AuthPage() {
 
                   <Button 
                     onClick={async () => {
+                      setAuthError(null);
                       setLoading(true);
                       try {
                         const identifier = email.trim();
@@ -156,14 +209,14 @@ export default function AuthPage() {
                           password,
                         });
                         if (error) {
-                          console.error("Sign in error:", error);
-                          alert(error.message);
+                          setAuthError("Invalid email or password");
                         } else {
-                          router.push("/app");
+                          setAuthError(null);
+                          const redirectUrl = unlock ? `${returnTo}?unlock=${unlock}` : returnTo;
+                          router.push(redirectUrl);
                         }
                       } catch (err: any) {
-                        console.error("Sign in error:", err);
-                        alert(err.message || "Failed to sign in");
+                        setAuthError("Invalid email or password");
                       } finally {
                         setLoading(false);
                       }
@@ -179,7 +232,41 @@ export default function AuthPage() {
                 </TabsContent>
 
                   <TabsContent value="signup" className="mt-0 space-y-6">
-                    <div className="space-y-4">
+                    {emailSent ? (
+                      <div className="glass-card p-8 rounded-[2rem] border border-green-500/20 bg-green-500/5 text-center space-y-4">
+                        <CheckCircle2 className="w-12 h-12 text-green-500 mx-auto" />
+                        <div className="space-y-2">
+                          <h3 className="text-xl font-black text-white uppercase tracking-tight">Check Your Email</h3>
+                          <p className="text-sm text-white/60 font-bold uppercase tracking-wide">
+                            We've sent a confirmation link to <span className="text-white">{email}</span>
+                          </p>
+                          <p className="text-xs text-white/40 font-bold uppercase tracking-widest mt-4 leading-relaxed">
+                            Click the link in your email to activate your account and start unlocking elite picks.
+                          </p>
+                        </div>
+                        <Button
+                          onClick={() => {
+                            setEmailSent(false);
+                            setEmail("");
+                            setPassword("");
+                            setUsername("");
+                            setAuthError(null);
+                          }}
+                          variant="outline"
+                          className="mt-4 border-white/10 hover:bg-white/5 text-white font-black uppercase text-xs tracking-widest"
+                        >
+                          Back to Sign Up
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        {authError && (
+                          <div className="glass-card p-4 rounded-[1.5rem] border border-red-500/20 bg-red-500/5 flex items-center gap-3">
+                            <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
+                            <p className="text-sm font-black text-red-500 uppercase tracking-tight">{authError}</p>
+                          </div>
+                        )}
+                        <div className="space-y-4">
                       <div className="space-y-2">
                         <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Username</Label>
                         <div className="relative group">
@@ -222,9 +309,6 @@ export default function AuthPage() {
                       setLoading(true);
                       try {
                         const normalizedUsername = username.trim().toUpperCase();
-                        // #region agent log
-                        fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:224',message:'Signup attempt started',data:{email,normalizedUsername},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                        // #endregion
 
                         const { data, error } = await supabase.auth.signUp({
                           email,
@@ -235,48 +319,28 @@ export default function AuthPage() {
                             },
                           },
                         });
-                        // #region agent log
-                        fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:235',message:'Signup response',data:{hasError:!!error,hasUser:!!data?.user,userId:data?.user?.id,errorMessage:error?.message},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                        // #endregion
+
                         if (error) {
-                          console.error("Sign up error:", error);
-                          alert(error.message);
+                          setAuthError(error.message);
+                          setEmailSent(false);
                         } else if (!error && data.user) {
-                          // #region agent log
-                          fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:239',message:'Before users insert',data:{userId:data.user.id,email,normalizedUsername},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                          // #endregion
+                          // User creation is handled by database trigger
+                          // No manual user creation needed - trigger handles it automatically
                           
-                          // Get referral code from URL
-                          const urlParams = new URLSearchParams(window.location.search);
-                          const referralCode = urlParams.get("ref");
-
-                          // Use createUserWithReferral action
-                          try {
-                            const { createUserWithReferral } = await import("@/app/actions/createUserWithReferral");
-                            await createUserWithReferral(
-                              data.user.id,
-                              normalizedUsername,
-                              referralCode
-                            );
-                            // #region agent log
-                            fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:246',message:'Users insert result',data:{hasError:false},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                            // #endregion
-                          } catch (insertError: any) {
-                            // #region agent log
-                            fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:246',message:'Users insert result',data:{hasError:true,errorMessage:insertError?.message},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                            // #endregion
-                            console.error("Failed to create user record:", insertError);
-                            alert("Account created but profile setup failed. Please contact support.");
+                          // Check if email confirmation is required
+                          if (data.user.email_confirmed_at) {
+                            // Email already confirmed, redirect
+                            const redirectUrl = unlock ? `${returnTo}?unlock=${unlock}` : returnTo;
+                            router.push(redirectUrl);
+                          } else {
+                            // Email confirmation required
+                            setEmailSent(true);
+                            setAuthError(null);
                           }
-
-                          router.push("/app");
                         }
                       } catch (err: any) {
-                        // #region agent log
-                        fetch('http://127.0.0.1:7243/ingest/d4fd8e22-7239-4426-a673-cea445ae60db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'auth/page.tsx:250',message:'Signup catch error',data:{errorMessage:err?.message},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
-                        // #endregion
-                        console.error("Sign up error:", err);
-                        alert(err.message || "Failed to create account");
+                        setAuthError(err.message || "Failed to create account");
+                        setEmailSent(false);
                       } finally {
                         setLoading(false);
                       }
@@ -289,7 +353,9 @@ export default function AuthPage() {
                       Access Elite Picks <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                     </span>
                   </Button>
-                </TabsContent>
+                      </>
+                    )}
+                  </TabsContent>
               </motion.div>
             </AnimatePresence>
 
@@ -309,20 +375,19 @@ export default function AuthPage() {
                   onClick={async () => {
                     setLoading(true);
                     try {
+                      const redirectUrl = unlock ? `${returnTo}?unlock=${unlock}` : returnTo;
                       const { error } = await supabase.auth.signInWithOAuth({
                         provider: "google",
                         options: {
-                          redirectTo: typeof window !== "undefined" ? `${window.location.origin}/app` : "/app",
+                          redirectTo: typeof window !== "undefined" ? `${window.location.origin}${redirectUrl}` : redirectUrl,
                         },
                       });
                       if (error) {
-                        console.error("Google OAuth error:", error);
-                        alert(error.message);
+                        setAuthError(error.message);
                         setLoading(false);
                       }
                     } catch (err: any) {
-                      console.error("Google OAuth error:", err);
-                      alert(err.message || "Failed to sign in with Google");
+                      setAuthError(err.message || "Failed to sign in with Google");
                       setLoading(false);
                     }
                   }}
@@ -336,20 +401,19 @@ export default function AuthPage() {
                   onClick={async () => {
                     setLoading(true);
                     try {
+                      const redirectUrl = unlock ? `${returnTo}?unlock=${unlock}` : returnTo;
                       const { error } = await supabase.auth.signInWithOAuth({
                         provider: "discord",
                         options: {
-                          redirectTo: typeof window !== "undefined" ? `${window.location.origin}/app` : "/app",
+                          redirectTo: typeof window !== "undefined" ? `${window.location.origin}${redirectUrl}` : redirectUrl,
                         },
                       });
                       if (error) {
-                        console.error("Discord OAuth error:", error);
-                        alert(error.message);
+                        setAuthError(error.message);
                         setLoading(false);
                       }
                     } catch (err: any) {
-                      console.error("Discord OAuth error:", err);
-                      alert(err.message || "Failed to sign in with Discord");
+                      setAuthError(err.message || "Failed to sign in with Discord");
                       setLoading(false);
                     }
                   }}

@@ -71,6 +71,19 @@ type UnlockedParlay = {
   creator_id: string;
   unlock_price: number;
   created_at: string;
+  status?: "pending" | "won" | "lost" | "void";
+  is_win?: boolean | null;
+  settled_at?: string | null;
+  locked?: boolean;
+  price_cents?: number;
+  caption?: string | null;
+  sport?: string | null;
+  risk_level?: string | null;
+  parlay_legs?: Array<{
+    id: string;
+    description: string;
+    odds: number;
+  }>;
 };
 
 type WalletHistoryItem = {
@@ -436,7 +449,7 @@ export function AccountPageClient({
                               odds: combinedOdds,
                               likes: 0,
                               tails: 0,
-                              winRate: "60%",
+                              winRate: creatorWinRate,
                               isLocked: parlay.locked || false,
                               unlockPrice: parlay.price_cents && parlay.price_cents > 0
                                 ? `$${(parlay.price_cents / 100).toFixed(2)}`
@@ -446,9 +459,11 @@ export function AccountPageClient({
                                 market: "",
                                 line: "",
                                 odds: leg.odds ? (leg.odds > 0 ? `+${leg.odds}` : leg.odds.toString()) : "",
-                                isVisible: !parlay.locked,
+                                isVisible: !parlay.locked || parlay.status === "won" || parlay.status === "lost",
                               })),
                             }}
+                            status={(parlay.status || "pending") as "pending" | "won" | "lost" | "void"}
+                            winRate={creatorWinRate}
                           />
                         );
                       })
@@ -471,9 +486,49 @@ export function AccountPageClient({
                 className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
               >
                 {unlockedParlays.length > 0 ? (
-                  unlockedParlays.map((parlay) => (
-                    <FeedCard key={parlay.id} pick={parlay as any} />
-                  ))
+                  unlockedParlays.map((parlay: any) => {
+                    const legs = Array.isArray(parlay.parlay_legs) ? parlay.parlay_legs : [];
+                    const combinedDecimal = legs.reduce(
+                      (acc: number, leg: any) => {
+                        const odds = leg.odds || 0;
+                        const decimal = odds > 0 ? odds / 100 + 1 : 100 / Math.abs(odds) + 1;
+                        return acc * decimal;
+                      },
+                      1
+                    );
+                    const combinedAmerican = combinedDecimal >= 2 
+                      ? Math.round((combinedDecimal - 1) * 100)
+                      : Math.round(-100 / (combinedDecimal - 1));
+                    const combinedOdds = combinedAmerican > 0 ? `+${combinedAmerican}` : `${combinedAmerican}`;
+
+                    return (
+                      <FeedCard
+                        key={parlay.id}
+                        pick={{
+                          creator: {
+                            name: "Unknown",
+                            avatar: "U",
+                            level: "1",
+                          },
+                          risk: parlay.risk_level || "low",
+                          odds: combinedOdds,
+                          likes: 0,
+                          tails: 0,
+                          winRate: "--",
+                          isLocked: false,
+                          picks: legs.map((leg: any) => ({
+                            team: leg.description || "",
+                            market: "",
+                            line: "",
+                            odds: leg.odds ? (leg.odds > 0 ? `+${leg.odds}` : leg.odds.toString()) : "",
+                            isVisible: true,
+                          })),
+                        }}
+                        status={(parlay.status || "pending") as "pending" | "won" | "lost" | "void"}
+                        winRate="--"
+                      />
+                    );
+                  })
                 ) : (
                   <div className="col-span-full flex flex-col items-center justify-center py-24 text-center border-2 border-dashed border-white/5 bg-white/[0.01] rounded-[2rem]">
                     <div className="w-24 h-24 bg-primary/5 border border-primary/20 flex items-center justify-center mb-8 rotate-45">

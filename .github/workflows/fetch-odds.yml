@@ -11,19 +11,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Call Fetch Odds Cron
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          echo "Calling fetch odds cron..."
-          
-          RESPONSE=$(curl -s -o response.txt -w "%{http_code}" -X POST https://hittr.vercel.app/api/cron/fetch-odds \
-            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}")
-
-          echo "HTTP Status: $RESPONSE"
-          echo "Response body:"
-          cat response.txt
-
-          if [ "$RESPONSE" -ne 200 ]; then
-            echo "❌ Fetch odds cron failed"
+          if [ -z "$CRON_SECRET" ]; then
+            echo "❌ CRON_SECRET secret is not set in GitHub Secrets"
             exit 1
           fi
-
-          echo "✅ Fetch odds cron succeeded"
+          
+          response=$(curl -s -w "\n%{http_code}" -X POST \
+            -H "x-cron-secret: $CRON_SECRET" \
+            https://hittr.vercel.app/api/cron/fetch-odds)
+          
+          http_code=$(echo "$response" | tail -n1)
+          body=$(echo "$response" | sed '$d')
+          
+          echo "Response code: $http_code"
+          echo "Response body: $body"
+          
+          if [ "$http_code" -ne 200 ]; then
+            echo "❌ Odds fetch failed with HTTP $http_code"
+            exit 1
+          fi
+          
+          echo "✅ Odds fetch completed successfully"

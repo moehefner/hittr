@@ -3,32 +3,18 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export async function getAccountByUsername(username: string) {
   const supabase = await createSupabaseServerClient();
 
-  // Use maybeSingle() to avoid throwing, and handle null gracefully
-  const { data: user, error } = await supabase
+  const { data, error } = await supabase
     .from("users")
-    .select("id, username, balance_cents, referral_code, created_at")
+    .select("*")
     .eq("username", username.toUpperCase())
     .maybeSingle();
 
   if (error) {
-    console.error("Account error: Failed to fetch user by username", {
-      username: username.substring(0, 8) + "...",
-      error: error.message,
-    });
+    console.error("Account fetch error", error);
     return null;
   }
 
-  if (!user) {
-    console.log("Account: User not found by username", {
-      username: username.substring(0, 8) + "...",
-    });
-    return null;
-  }
-
-  return {
-    ...user,
-    balance: user.balance_cents,
-  };
+  return data;
 }
 
 export async function getUnlockedParlaysForUser(userId: string) {
@@ -43,7 +29,20 @@ export async function getUnlockedParlaysForUser(userId: string) {
         id,
         creator_id,
         unlock_price,
-        created_at
+        status,
+        is_win,
+        settled_at,
+        locked,
+        price_cents,
+        created_at,
+        caption,
+        sport,
+        risk_level,
+        parlay_legs (
+          id,
+          description,
+          odds
+        )
       )
     `)
     .eq("user_id", userId)
@@ -65,7 +64,7 @@ export async function getWalletHistory(userId: string) {
   // Get deposits
   const { data: deposits } = await supabase
     .from("wallet_deposits")
-    .select("amount_cents, created_at")
+    .select("id, amount_cents, status, created_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
@@ -94,6 +93,7 @@ export async function getWalletHistory(userId: string) {
     amount_cents: number;
     created_at: string;
     description: string;
+    status?: string;
   }> = [];
 
   // Add deposits
@@ -104,6 +104,7 @@ export async function getWalletHistory(userId: string) {
         amount_cents: deposit.amount_cents,
         created_at: deposit.created_at,
         description: "Wallet Deposit",
+        status: deposit.status || "completed",
       });
     });
   }
@@ -155,6 +156,7 @@ export async function getWalletHistory(userId: string) {
     amount_paid: item.amount_cents,
     created_at: item.created_at,
     description: item.description,
+    status: item.status || "completed",
   }));
 }
 

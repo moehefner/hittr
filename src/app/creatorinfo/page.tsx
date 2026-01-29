@@ -1,29 +1,41 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowRight, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
-const benefits = [
-  "Post unlimited parlays",
-  "Unlock paid parlays after qualifying",
-  "Earn from every unlock",
-  "Creator profile and public history",
-  "Payouts directly to your bank (after onboarding)",
-];
-
-const rules = [
-  "New creators must post 3 FREE parlays",
-  "All 3 free parlays must be graded (win or loss)",
-  "Only then can you charge for parlays",
-  "This ensures fairness and transparency",
-];
-
-const steps = [
-  { number: 1, title: "Subscribe to Creator" },
-  { number: 2, title: "Complete onboarding" },
-  { number: 3, title: "Post free parlays" },
-  { number: 4, title: "Unlock monetization" },
+const tiers = [
+  {
+    name: "Free",
+    price: "$0",
+    description: "BROWSE THE COMMUNITY, FOLLOW YOUR FAVORITE CREATORS AND UNLOCK PICKS.",
+    features: [
+      "browse community picks",
+      "LIKE & SHARE PICKS",
+      "Unlock paid picks",
+      "Follow all the top creators",
+    ],
+    cta: "Become a user",
+    href: "/app",
+    variant: "outline" as const,
+  },
+  {
+    name: "Creator",
+    price: "$19",
+    description: "MONETIZE YOUR PICKS, Build trust publicly and get paid per unlock.",
+    features: [
+      "Post Free/Paid Picks",
+      "Set your own unlock prices",
+      "Keep 100% of your earnings",
+      "PUBLIC WIN-RATE & PERFORMANCE TRACKING",
+      "+ EVERYTHING IN USER",
+    ],
+    cta: "Become a Creator",
+    href: "/creator/subscribe",
+    variant: "default" as const,
+    popular: true,
+  },
 ];
 
 const containerVariants = {
@@ -41,7 +53,7 @@ const itemVariants = {
 
 export default function CreatorPage() {
   return (
-    <main className="min-h-screen hero-gradient text-white selection:bg-primary/20">
+    <main className="min-h-screen bg-background text-white selection:bg-primary/20">
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <motion.div
           className="absolute top-20 left-1/4 w-96 h-96 bg-primary/5 rounded-full blur-[120px]"
@@ -60,7 +72,7 @@ export default function CreatorPage() {
           initial="hidden"
           animate="visible"
           variants={containerVariants}
-          className="max-w-[900px] mx-auto"
+          className="max-w-5xl mx-auto"
         >
           <motion.div
             variants={itemVariants}
@@ -71,184 +83,85 @@ export default function CreatorPage() {
             </Link>
           </motion.div>
 
-          <motion.section variants={itemVariants} className="text-center mb-10">
-            <h1 className="text-5xl md:text-6xl font-black tracking-tight uppercase mb-4">
+          <motion.section variants={itemVariants} className="text-center mb-16">
+            <h1 className="text-4xl md:text-6xl font-black tracking-tighter uppercase mb-6 text-white">
               Become a <span className="text-primary">Creator</span>
             </h1>
-            <p className="text-white/50 text-lg max-w-lg mx-auto">
+            <p className="text-white max-w-xl mx-auto text-lg font-medium uppercase tracking-tight">
               Post your picks, grow a following, and earn from your expertise.
             </p>
           </motion.section>
 
-          <motion.section
-            variants={itemVariants}
-            className="mb-6"
-          >
-            <motion.div 
-              className="bg-white/[0.02] border border-white/10 rounded-3xl p-6 md:p-8 text-center"
-              whileHover={{ scale: 1.01, borderColor: "rgba(255,255,255,0.2)" }}
-              transition={{ type: "spring", stiffness: 300 }}
-            >
-<h2 className="text-xl font-black uppercase tracking-wide mb-6 text-primary">
-                  Creator Benefits
-                </h2>
-              <ul className="space-y-3">
-                {benefits.map((benefit, i) => (
-                  <motion.li
-                    key={i}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.3 + i * 0.05 }}
-                    className="text-white/80"
-                  >
-                    {benefit}
-                  </motion.li>
-                ))}
-              </ul>
-            </motion.div>
-          </motion.section>
-
-          <motion.section
-            variants={itemVariants}
-            className="mb-6"
-          >
-            <motion.div 
-              className="bg-gradient-to-br from-primary/10 to-transparent border border-primary/20 rounded-3xl p-6 md:p-8 text-center relative overflow-hidden"
-              whileHover={{ scale: 1.01, borderColor: "rgba(var(--primary-rgb),0.4)" }}
-              transition={{ type: "spring", stiffness: 300 }}
-            >
-              <motion.div 
-                className="absolute top-0 right-0 w-40 h-40 bg-primary/10 rounded-full blur-[80px]"
-                animate={{ x: [0, 20, 0], y: [0, -20, 0] }}
-                transition={{ duration: 6, repeat: Infinity }}
-              />
-              <div className="relative">
-<h2 className="text-xl font-black uppercase tracking-wide mb-6 text-primary">
-                    How Monetization Works
-                  </h2>
-                <ul className="space-y-3">
-                  {rules.map((rule, i) => (
-                    <motion.li
-                      key={i}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.4 + i * 0.05 }}
-                      className="text-white/70"
-                    >
-                      {rule}
-                    </motion.li>
-                  ))}
-                </ul>
-              </div>
-            </motion.div>
-          </motion.section>
-
-          <motion.section
-            variants={itemVariants}
-            className="mb-6"
-          >
-            <motion.div 
-              className="bg-white/[0.02] border border-white/10 rounded-3xl p-6 md:p-8 text-center"
-              whileHover={{ scale: 1.01, borderColor: "rgba(255,255,255,0.2)" }}
-              transition={{ type: "spring", stiffness: 300 }}
-            >
-<h2 className="text-xl font-black uppercase tracking-wide mb-6 text-primary">
-                  Creator Subscription
-                </h2>
-              <ul className="space-y-3">
-                {["Monthly subscription", "Cancel anytime", "No hidden fees"].map((item, i) => (
-                  <motion.li
-                    key={i}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.5 + i * 0.05 }}
-                    className="text-white/80"
-                  >
-                    {item}
-                  </motion.li>
-                ))}
-              </ul>
-            </motion.div>
-          </motion.section>
-
-          <motion.section
-            variants={itemVariants}
-            className="mb-10"
-          >
-            <motion.div 
-              className="bg-white/[0.02] border border-white/10 rounded-3xl p-6 md:p-8 text-center"
-              whileHover={{ scale: 1.01, borderColor: "rgba(255,255,255,0.2)" }}
-              transition={{ type: "spring", stiffness: 300 }}
-            >
-<h2 className="text-xl font-black uppercase tracking-wide mb-6 text-primary">
-                  What Happens Next
-                </h2>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {steps.map((step, i) => (
-                  <motion.div
-                    key={step.number}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: 0.6 + i * 0.1, type: "spring" }}
-                    whileHover={{ scale: 1.05, y: -5 }}
-                    className="relative"
-                  >
-                    <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 h-full hover:border-primary/30 transition-colors">
-                      <motion.div 
-                        className="text-2xl font-black text-primary mb-2"
-                        animate={{ scale: [1, 1.1, 1] }}
-                        transition={{ duration: 2, repeat: Infinity, delay: i * 0.2 }}
-                      >
-                        {step.number}
-                      </motion.div>
-                      <p className="text-sm font-bold text-white">{step.title}</p>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            </motion.div>
-          </motion.section>
-
-          <motion.section
-            variants={itemVariants}
-            className="text-center space-y-4"
-          >
-            <motion.div
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Link
-                href="/creator/subscribe"
-                className="group relative inline-flex items-center justify-center gap-3 bg-primary hover:bg-primary/90 text-black font-black text-sm uppercase tracking-widest py-5 px-12 rounded-2xl transition-all overflow-hidden"
-              >
-                <span className="relative z-10">Continue to Creator Subscription</span>
+          <motion.section variants={itemVariants}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-white/10 border border-white/10">
+              {tiers.map((tier, index) => (
                 <motion.div
-                  className="relative z-10"
-                  animate={{ x: [0, 5, 0] }}
-                  transition={{ duration: 1.5, repeat: Infinity }}
+                  key={index}
+                  initial={{ opacity: 0 }}
+                  whileInView={{ opacity: 1 }}
+                  transition={{ duration: 0.5 }}
+                  viewport={{ once: true }}
+                  className="p-16 bg-black flex flex-col group transition-all duration-500"
                 >
-                  <ArrowRight className="w-5 h-5" />
+                  <div className="mb-12">
+                    <div className="flex flex-col items-center justify-center mb-6 text-center">
+                      <h3 className="text-xl font-black uppercase tracking-[0.3em] text-white">
+                        {tier.popular ? (
+                          <>
+                            <span className="text-primary">CREATOR</span> ACCESS
+                          </>
+                        ) : (
+                          "USER ACCESS"
+                        )}
+                      </h3>
+                      {tier.popular && (
+                        <span className="text-[10px] font-black uppercase tracking-widest text-white mt-2">POPULAR CHOICE</span>
+                      )}
+                    </div>
+                    <div className="flex items-baseline justify-center gap-2 mb-8">
+                      <span className="text-6xl font-black text-white tracking-tighter">{tier.price}</span>
+                      <span className="text-xs font-black text-muted-foreground uppercase tracking-widest">/mo</span>
+                    </div>
+                    <p className="text-sm leading-loose uppercase tracking-wide font-medium text-center text-white">
+                      {tier.description}
+                    </p>
+                  </div>
+
+                  <ul className="space-y-6 mb-16 flex-grow">
+                    {tier.features.map((feature, fIndex) => (
+                      <li key={fIndex} className="flex items-center gap-4 text-[11px] font-black uppercase tracking-[0.1em] text-muted-foreground group-hover:text-white transition-colors">
+                        <div className={`w-1.5 h-1.5 ${tier.popular ? 'bg-primary' : 'bg-white/20'}`} />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <Link href={tier.href} className="w-full">
+                    <Button 
+                      variant={tier.variant} 
+                      className={`w-full h-14 text-xs font-black uppercase tracking-[0.2em] rounded-none transition-all duration-300 ${tier.popular ? 'bg-primary text-black hover:bg-primary/90 glow-orange' : 'bg-white/5 text-white hover:bg-white/10 border border-white/10'}`}
+                    >
+                      {tier.cta}
+                    </Button>
+                  </Link>
                 </motion.div>
-                <motion.div 
-                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent"
-                  animate={{ x: ["-100%", "100%"] }}
-                  transition={{ duration: 2, repeat: Infinity, repeatDelay: 1 }}
-                />
-              </Link>
-            </motion.div>
-            
-            <motion.div
-              whileHover={{ x: -5 }}
-            >
-              <Link
-                href="/account"
-                className="inline-flex items-center gap-2 text-white/50 hover:text-white text-sm font-bold uppercase tracking-wider transition-colors"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Back to Account
-              </Link>
-            </motion.div>
+              ))}
+            </div>
           </motion.section>
+
+          <motion.div
+            variants={itemVariants}
+            className="text-center mt-12"
+            whileHover={{ x: -5 }}
+          >
+            <Link
+              href="/app"
+              className="inline-flex items-center gap-2 text-white/50 hover:text-white text-sm font-bold uppercase tracking-wider transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              BACK TO APP
+            </Link>
+          </motion.div>
         </motion.div>
       </div>
     </main>

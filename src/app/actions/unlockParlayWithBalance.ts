@@ -1,9 +1,10 @@
 "use server";
 
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServerClient, createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 
 export async function unlockParlayWithBalance(parlayId: string) {
   const supabase = await createSupabaseServerClient();
+  const serviceSupabase = createSupabaseServiceRoleClient();
 
   const {
     data: { user },
@@ -16,12 +17,16 @@ export async function unlockParlayWithBalance(parlayId: string) {
   // Fetch parlay
   const { data: parlay, error: parlayError } = await supabase
     .from("parlays")
-    .select("id, creator_id, price_cents, locked")
+    .select("id, creator_id, price_cents, locked, status")
     .eq("id", parlayId)
     .single();
 
   if (parlayError || !parlay) {
     throw new Error("PARLAY_NOT_FOUND");
+  }
+
+  if (parlay.status !== "pending") {
+    throw new Error("CANNOT_UNLOCK_SETTLED_PARLAY");
   }
 
   // Block creator from unlocking own parlay
@@ -108,7 +113,7 @@ export async function unlockParlayWithBalance(parlayId: string) {
 
   if (creatorData) {
     const newEarnings = (creatorData.earnings_cents || 0) + creatorCut;
-    await supabase
+    await serviceSupabase
       .from("creators")
       .update({ earnings_cents: newEarnings })
       .eq("user_id", parlay.creator_id);
@@ -123,7 +128,7 @@ export async function unlockParlayWithBalance(parlayId: string) {
     .single();
 
   if (unlockRecord) {
-    await supabase.from("platform_ledger").insert({
+    await serviceSupabase.from("platform_ledger").insert({
       parlay_unlock_id: unlockRecord.id,
       amount_cents: platformCut,
       creator_id: parlay.creator_id,

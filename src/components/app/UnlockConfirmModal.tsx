@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Wallet, AlertCircle, Loader2, CheckCircle2, Lock } from "lucide-react";
+import { Wallet, AlertCircle, Loader2, CheckCircle2, Lock, Check } from "lucide-react";
 import confetti from "canvas-confetti";
 import { motion, AnimatePresence } from "framer-motion";
 import { unlockParlayWithBalance } from "@/app/actions/unlockParlayWithBalance";
@@ -29,7 +29,7 @@ interface UnlockConfirmModalProps {
   creator?: {
     name: string;
     avatar: string;
-    level: string;
+    isVerified?: boolean;
   };
   parlaySummary?: ParlayLeg[];
 }
@@ -115,13 +115,7 @@ export function UnlockConfirmModal({
         onConfirm();
       }
 
-      // Close modal after success animation
-      setTimeout(() => {
-        onClose();
-        setIsSuccess(false);
-        // Reload to refresh balance
-        window.location.reload();
-      }, 2000);
+      // Modal stays open - user must click Close
     } catch (err: any) {
       if (err.message === "INSUFFICIENT_BALANCE") {
         if (onInsufficientBalance) {
@@ -154,28 +148,7 @@ export function UnlockConfirmModal({
                     HITTR<span className="text-primary">.</span>
                   </div>
 
-                  {/* Creator Info */}
-                  <div className="w-full bg-white/[0.03] border border-white/5 rounded-2xl p-3 mb-5 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="relative">
-                        <Avatar className="w-10 h-10 rounded-xl border border-white/20 bg-black">
-                          <AvatarFallback className="bg-white/5 text-[10px] font-black rounded-xl">{creator.avatar}</AvatarFallback>
-                        </Avatar>
-                      </div>
-                      <div>
-                        <p className="font-black text-[10px] text-white tracking-widest uppercase mb-0.5">
-                          {creator.name}
-                        </p>
-                        <Badge variant="outline" className="h-4 px-1.5 text-[7px] font-black uppercase border-primary/50 text-primary bg-primary/5 rounded-lg">
-                          Level {creator.level}
-                        </Badge>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[8px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-1">Status</p>
-                      <span className="text-[10px] font-black uppercase text-green-500">Verified</span>
-                    </div>
-                  </div>
+                  {/* Creator Info - REMOVED: Creator name already visible in FeedCard */}
 
                   {/* Parlay Summary */}
                   <div className="w-full space-y-2 mb-5">

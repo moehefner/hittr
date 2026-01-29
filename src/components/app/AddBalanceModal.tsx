@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Zap, X, Loader2 } from "lucide-react";
+import { Zap, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createDepositIntent } from "@/app/actions/createDepositIntent";
 import { loadStripe } from "@stripe/stripe-js";

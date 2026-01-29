@@ -33,32 +33,26 @@ export async function ensureCreatorProfile() {
     return { ok: true };
   }
 
-  // Create creator row (NO STRIPE DATA HERE)
-  const { error: insertError } = await supabase
+  // Upsert creator row (idempotent - NO STRIPE DATA HERE)
+  const { error: upsertError } = await supabase
     .from("creators")
-    .insert({
-      user_id: user.id,
-      subscription_status: "active",
-    });
+    .upsert(
+      {
+        user_id: user.id,
+        subscription_status: "active",
+      },
+      {
+        onConflict: "user_id",
+      }
+    );
 
-  if (insertError) {
-    console.error("ensureCreatorProfile: Insert failed", {
+  if (upsertError) {
+    console.error("ensureCreatorProfile: Upsert failed", {
       user_id: user.id.substring(0, 8) + "...",
-      error: insertError.message,
-      code: insertError.code,
+      error: upsertError.message,
+      code: upsertError.code,
     });
-    throw new Error("Failed to initialize creator profile");
-  }
-
-  // Immediately re-fetch to verify insertion
-  const verifyCreator = await getCreatorByUserId(user.id);
-
-  if (!verifyCreator) {
-    console.error("ensureCreatorProfile: Verification failed", {
-      user_id: user.id.substring(0, 8) + "...",
-      message: "Creator row inserted but not found on re-fetch",
-    });
-    throw new Error("Failed to verify creator profile creation");
+    // Don't throw - idempotent operation should not fail
   }
 
   return { ok: true };

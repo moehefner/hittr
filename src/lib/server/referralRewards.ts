@@ -1,4 +1,4 @@
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/server";
 
 const REFERRAL_REWARD_CENTS = 1000; // $10
 const MIN_DEPOSIT_CENTS = 1000; // $10
@@ -6,7 +6,7 @@ const MIN_SPEND_CENTS = 1000; // $10
 const MAX_REFERRAL_REWARDS = 25;
 
 export async function checkAndRewardReferral(referredUserId: string) {
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabaseServiceRoleClient();
 
   // Find referral record
   const { data: referral } = await supabase

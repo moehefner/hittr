@@ -159,12 +159,6 @@ export async function postParlay(input: PostParlayInput) {
     throw new Error("Failed to create parlay legs");
   }
 
-  // Hard logging (temporary)
-  console.log("Parlay created", {
-    parlay_id: parlay.id,
-    legs_inserted: legsToInsert.length,
-  });
-
   // Increment free parlay count for free parlays
   if (unlockPrice === 0) {
     await supabase

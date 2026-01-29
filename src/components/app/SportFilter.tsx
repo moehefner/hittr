@@ -1,6 +1,6 @@
 "use client";
 
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { motion } from "framer-motion";
 
 interface SportFilterProps {
   activeSport: string;
@@ -16,27 +16,28 @@ export function SportFilter({ activeSport, setActiveSport }: SportFilterProps) {
     { id: "nhl", label: "NHL" },
     { id: "soccer", label: "Soccer" },
     { id: "ufc", label: "UFC" },
-    { id: "tennis", label: "Tennis" },
   ];
 
   return (
-    <ScrollArea className="w-full whitespace-nowrap mt-4">
-      <div className="flex w-max space-x-2 pb-4">
-        {sports.map((sport) => (
-          <button
-            key={sport.id}
-            onClick={() => setActiveSport(sport.id)}
-            className={`px-6 py-2 border text-[9px] font-black uppercase tracking-[0.2em] transition-all rounded-none ${
-              activeSport === sport.id
-                ? "bg-white text-black border-white"
-                : "bg-white/5 text-muted-foreground/60 border-white/10 hover:border-white/20 hover:text-white"
-            }`}
-          >
-            {sport.label}
-          </button>
-        ))}
-      </div>
-      <ScrollBar orientation="horizontal" className="hidden" />
-    </ScrollArea>
+    <div className="flex items-center justify-between border-b border-white/10">
+      {sports.map((sport) => (
+        <button
+          key={sport.id}
+          onClick={() => setActiveSport(sport.id)}
+          className={`relative flex-1 py-4 text-[10px] font-black uppercase tracking-[0.15em] transition-all text-center ${
+            activeSport === sport.id ? "text-white" : "text-muted-foreground/60 hover:text-white"
+          }`}
+        >
+          {sport.label}
+          {activeSport === sport.id && (
+            <motion.div
+              layoutId="activeSport"
+              className="absolute bottom-[-1px] left-0 right-0 h-[2px] bg-primary z-10"
+              transition={{ type: "spring", bounce: 0, duration: 0.4 }}
+            />
+          )}
+        </button>
+      ))}
+    </div>
   );
 }
